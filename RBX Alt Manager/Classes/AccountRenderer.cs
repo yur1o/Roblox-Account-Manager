@@ -26,4 +26,14 @@ namespace RBX_Alt_Manager.Classes
                     g.FillEllipse(b, new Rectangle((int)(r.X + 3f * Program.Scale + (isOld ? (int)(6f * Program.Scale) : 0)), (int)(r.Y + 2 * Program.Scale), (int)(4f * Program.Scale), (int)(4f * Program.Scale)));
         }
     }
+
+    // Text colour per account for the star and session columns; selected rows keep the list's highlight colours.
+    public class CellColorRenderer : BrightIdeasSoftware.BaseRenderer
+    {
+        private readonly Func<Account, Color> ColorOf;
+
+        public CellColorRenderer(Func<Account, Color> colorOf) => ColorOf = colorOf;
+
+        public override Color GetForegroundColor() => RowObject is Account account && !IsItemSelected ? ColorOf(account) : base.GetForegroundColor();
+    }
 }

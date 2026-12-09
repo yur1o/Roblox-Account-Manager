@@ -35,7 +35,6 @@ namespace RBX_Alt_Manager
             this.LabelJobID = new System.Windows.Forms.Label();
             this.AddAccountsStrip = new System.Windows.Forms.ContextMenuStrip(this.components);
             this.manualToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
-            this.bulkUserPassToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.byCookieToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.customURLJSToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.Remove = new System.Windows.Forms.Button();
@@ -93,6 +92,14 @@ namespace RBX_Alt_Manager
             this.Description = ((BrightIdeasSoftware.OLVColumn)(new BrightIdeasSoftware.OLVColumn()));
             this.Group = ((BrightIdeasSoftware.OLVColumn)(new BrightIdeasSoftware.OLVColumn()));
             this.LastUsedColumn = ((BrightIdeasSoftware.OLVColumn)(new BrightIdeasSoftware.OLVColumn()));
+            this.FavoriteColumn = ((BrightIdeasSoftware.OLVColumn)(new BrightIdeasSoftware.OLVColumn()));
+            this.TagsColumn = ((BrightIdeasSoftware.OLVColumn)(new BrightIdeasSoftware.OLVColumn()));
+            this.SessionColumn = ((BrightIdeasSoftware.OLVColumn)(new BrightIdeasSoftware.OLVColumn()));
+            this.SearchBox = new RBX_Alt_Manager.Classes.BorderedTextBox();
+            this.FavoritesOnly = new System.Windows.Forms.Button();
+            this.favoriteToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.editTagsToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.checkSessionsToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.EditTheme = new System.Windows.Forms.Button();
             this.LaunchNexus = new System.Windows.Forms.Button();
             this.ConfigButton = new System.Windows.Forms.Button();
@@ -109,9 +116,8 @@ namespace RBX_Alt_Manager
             this.Password2Label = new System.Windows.Forms.Label();
             this.EncryptionSelectionPanel = new System.Windows.Forms.TableLayoutPanel();
             this.EncSelectionLabel = new System.Windows.Forms.Label();
-            this.DownloadProgressBar = new System.Windows.Forms.ProgressBar();
             this.PresenceUpdateTimer = new System.Windows.Forms.Timer(this.components);
-            this.DLChromiumLabel = new System.Windows.Forms.Label();
+            this.StatusLabel = new System.Windows.Forms.Label();
             this.Add = new RBX_Alt_Manager.Classes.MenuButton();
             this.OpenBrowser = new RBX_Alt_Manager.Classes.MenuButton();
             this.UserID = new RBX_Alt_Manager.Classes.BorderedTextBox();
@@ -145,7 +151,6 @@ namespace RBX_Alt_Manager
             // 
             this.AddAccountsStrip.Items.AddRange(new System.Windows.Forms.ToolStripItem[] {
             this.manualToolStripMenuItem,
-            this.bulkUserPassToolStripMenuItem,
             this.byCookieToolStripMenuItem,
             this.customURLJSToolStripMenuItem});
             this.AddAccountsStrip.Name = "AddAccountsStrip";
@@ -156,20 +161,15 @@ namespace RBX_Alt_Manager
             this.manualToolStripMenuItem.Name = "manualToolStripMenuItem";
             this.manualToolStripMenuItem.Size = new System.Drawing.Size(172, 22);
             this.manualToolStripMenuItem.Text = "Manual Login";
+            this.manualToolStripMenuItem.ShortcutKeyDisplayString = "Ctrl+N";
             this.manualToolStripMenuItem.Click += new System.EventHandler(this.manualToolStripMenuItem_Click);
-            // 
-            // bulkUserPassToolStripMenuItem
-            // 
-            this.bulkUserPassToolStripMenuItem.Name = "bulkUserPassToolStripMenuItem";
-            this.bulkUserPassToolStripMenuItem.Size = new System.Drawing.Size(172, 22);
-            this.bulkUserPassToolStripMenuItem.Text = "User:Pass";
-            this.bulkUserPassToolStripMenuItem.Click += new System.EventHandler(this.bulkUserPassToolStripMenuItem_Click);
             // 
             // byCookieToolStripMenuItem
             // 
             this.byCookieToolStripMenuItem.Name = "byCookieToolStripMenuItem";
             this.byCookieToolStripMenuItem.Size = new System.Drawing.Size(172, 22);
             this.byCookieToolStripMenuItem.Text = "Cookie(s)";
+            this.byCookieToolStripMenuItem.ShortcutKeyDisplayString = "Ctrl+I";
             this.byCookieToolStripMenuItem.Click += new System.EventHandler(this.byCookieToolStripMenuItem_Click);
             // 
             // customURLJSToolStripMenuItem
@@ -262,6 +262,9 @@ namespace RBX_Alt_Manager
             this.AccountsStrip.Items.AddRange(new System.Windows.Forms.ToolStripItem[] {
             this.addAccountsToolStripMenuItem,
             this.removeAccountToolStripMenuItem,
+            this.favoriteToolStripMenuItem,
+            this.editTagsToolStripMenuItem,
+            this.checkSessionsToolStripMenuItem,
             this.copyToolStripMenuItem,
             this.sortAlphabeticallyToolStripMenuItem,
             this.quickLogInToolStripMenuItem,
@@ -281,6 +284,7 @@ namespace RBX_Alt_Manager
             this.addAccountsToolStripMenuItem.Name = "addAccountsToolStripMenuItem";
             this.addAccountsToolStripMenuItem.Size = new System.Drawing.Size(208, 22);
             this.addAccountsToolStripMenuItem.Text = "Add Account";
+            this.addAccountsToolStripMenuItem.ShortcutKeyDisplayString = "Ctrl+N";
             this.addAccountsToolStripMenuItem.Click += new System.EventHandler(this.addAccountsToolStripMenuItem_Click);
             // 
             // removeAccountToolStripMenuItem
@@ -288,7 +292,31 @@ namespace RBX_Alt_Manager
             this.removeAccountToolStripMenuItem.Name = "removeAccountToolStripMenuItem";
             this.removeAccountToolStripMenuItem.Size = new System.Drawing.Size(208, 22);
             this.removeAccountToolStripMenuItem.Text = "Remove Account";
+            this.removeAccountToolStripMenuItem.ShortcutKeyDisplayString = "Del";
             this.removeAccountToolStripMenuItem.Click += new System.EventHandler(this.removeAccountToolStripMenuItem_Click);
+            // 
+            // favoriteToolStripMenuItem
+            // 
+            this.favoriteToolStripMenuItem.Name = "favoriteToolStripMenuItem";
+            this.favoriteToolStripMenuItem.Size = new System.Drawing.Size(208, 22);
+            this.favoriteToolStripMenuItem.Text = "Favorite";
+            this.favoriteToolStripMenuItem.ShortcutKeyDisplayString = "Ctrl+D";
+            this.favoriteToolStripMenuItem.Click += new System.EventHandler(this.favoriteToolStripMenuItem_Click);
+            // 
+            // editTagsToolStripMenuItem
+            // 
+            this.editTagsToolStripMenuItem.Name = "editTagsToolStripMenuItem";
+            this.editTagsToolStripMenuItem.Size = new System.Drawing.Size(208, 22);
+            this.editTagsToolStripMenuItem.Text = "Edit Tags\u2026";
+            this.editTagsToolStripMenuItem.Click += new System.EventHandler(this.editTagsToolStripMenuItem_Click);
+            // 
+            // checkSessionsToolStripMenuItem
+            // 
+            this.checkSessionsToolStripMenuItem.Name = "checkSessionsToolStripMenuItem";
+            this.checkSessionsToolStripMenuItem.Size = new System.Drawing.Size(208, 22);
+            this.checkSessionsToolStripMenuItem.Text = "Check Sessions";
+            this.checkSessionsToolStripMenuItem.ShortcutKeyDisplayString = "F5";
+            this.checkSessionsToolStripMenuItem.Click += new System.EventHandler(this.checkSessionsToolStripMenuItem_Click);
             // 
             // copyToolStripMenuItem
             // 
@@ -647,9 +675,12 @@ namespace RBX_Alt_Manager
             // 
             // AccountsView
             // 
+            this.AccountsView.AllColumns.Add(this.FavoriteColumn);
             this.AccountsView.AllColumns.Add(this.Username);
             this.AccountsView.AllColumns.Add(this.AccountAlias);
+            this.AccountsView.AllColumns.Add(this.TagsColumn);
             this.AccountsView.AllColumns.Add(this.Description);
+            this.AccountsView.AllColumns.Add(this.SessionColumn);
             this.AccountsView.AllColumns.Add(this.Group);
             this.AccountsView.AllColumns.Add(this.LastUsedColumn);
             this.AccountsView.AllowDrop = true;
@@ -658,9 +689,12 @@ namespace RBX_Alt_Manager
             | System.Windows.Forms.AnchorStyles.Right)));
             this.AccountsView.CellEditUseWholeCell = false;
             this.AccountsView.Columns.AddRange(new System.Windows.Forms.ColumnHeader[] {
+            this.FavoriteColumn,
             this.Username,
             this.AccountAlias,
+            this.TagsColumn,
             this.Description,
+            this.SessionColumn,
             this.Group});
             this.AccountsView.ContextMenuStrip = this.AccountsStrip;
             this.AccountsView.Cursor = System.Windows.Forms.Cursors.Default;
@@ -689,25 +723,70 @@ namespace RBX_Alt_Manager
             this.Username.IsEditable = false;
             this.Username.Sortable = false;
             this.Username.Text = "Username";
-            this.Username.Width = 130;
+            this.Username.Width = 110;
             // 
             // AccountAlias
             // 
             this.AccountAlias.AspectName = "Alias";
             this.AccountAlias.Text = "Alias";
-            this.AccountAlias.Width = 120;
+            this.AccountAlias.Width = 80;
             // 
             // Description
             // 
             this.Description.AspectName = "Description";
             this.Description.Text = "Description";
-            this.Description.Width = 200;
+            this.Description.FillsFreeSpace = true;
+            this.Description.MinimumWidth = 60;
+            this.Description.Width = 100;
             // 
             // Group
             // 
             this.Group.AspectName = "Group";
             this.Group.Text = "";
             this.Group.Width = 0;
+            // 
+            // FavoriteColumn
+            // 
+            this.FavoriteColumn.IsEditable = false;
+            this.FavoriteColumn.Sortable = false;
+            this.FavoriteColumn.Text = "\u2605";
+            this.FavoriteColumn.TextAlign = System.Windows.Forms.HorizontalAlignment.Center;
+            this.FavoriteColumn.Width = 24;
+            // 
+            // TagsColumn
+            // 
+            this.TagsColumn.IsEditable = false;
+            this.TagsColumn.Sortable = false;
+            this.TagsColumn.Text = "Tags";
+            this.TagsColumn.Width = 80;
+            // 
+            // SessionColumn
+            // 
+            this.SessionColumn.IsEditable = false;
+            this.SessionColumn.Sortable = false;
+            this.SessionColumn.Text = "Session";
+            this.SessionColumn.Width = 62;
+            // 
+            // SearchBox
+            // 
+            this.SearchBox.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left) 
+            | System.Windows.Forms.AnchorStyles.Right)));
+            this.SearchBox.Location = new System.Drawing.Point(13, 13);
+            this.SearchBox.Name = "SearchBox";
+            this.SearchBox.Size = new System.Drawing.Size(399, 20);
+            this.SearchBox.TabIndex = 21;
+            this.SearchBox.TextChanged += new System.EventHandler(this.SearchBox_TextChanged);
+            // 
+            // FavoritesOnly
+            // 
+            this.FavoritesOnly.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
+            this.FavoritesOnly.Location = new System.Drawing.Point(418, 11);
+            this.FavoritesOnly.Name = "FavoritesOnly";
+            this.FavoritesOnly.Size = new System.Drawing.Size(80, 23);
+            this.FavoritesOnly.TabIndex = 22;
+            this.FavoritesOnly.Text = "\u2605 only";
+            this.FavoritesOnly.UseVisualStyleBackColor = true;
+            this.FavoritesOnly.Click += new System.EventHandler(this.FavoritesOnly_Click);
             // 
             // LastUsedColumn
             // 
@@ -953,35 +1032,19 @@ namespace RBX_Alt_Manager
             this.EncSelectionLabel.Text = "Please select how you want your data to be secured";
             this.EncSelectionLabel.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             // 
-            // DownloadProgressBar
-            // 
-            this.DownloadProgressBar.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
-            this.DownloadProgressBar.BackColor = System.Drawing.SystemColors.MenuText;
-            this.DownloadProgressBar.Cursor = System.Windows.Forms.Cursors.Help;
-            this.DownloadProgressBar.Location = new System.Drawing.Point(13, 277);
-            this.DownloadProgressBar.Name = "DownloadProgressBar";
-            this.DownloadProgressBar.Size = new System.Drawing.Size(196, 11);
-            this.DownloadProgressBar.Style = System.Windows.Forms.ProgressBarStyle.Continuous;
-            this.DownloadProgressBar.TabIndex = 7;
-            this.DownloadProgressBar.Visible = false;
-            this.DownloadProgressBar.Click += new System.EventHandler(this.DownloadProgressBar_Click);
-            // 
             // PresenceUpdateTimer
             // 
             this.PresenceUpdateTimer.Interval = 60000;
             // 
-            // DLChromiumLabel
+            // StatusLabel
             // 
-            this.DLChromiumLabel.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
-            this.DLChromiumLabel.AutoSize = true;
-            this.DLChromiumLabel.Cursor = System.Windows.Forms.Cursors.Help;
-            this.DLChromiumLabel.Location = new System.Drawing.Point(49, 261);
-            this.DLChromiumLabel.Name = "DLChromiumLabel";
-            this.DLChromiumLabel.Size = new System.Drawing.Size(127, 13);
-            this.DLChromiumLabel.TabIndex = 1006;
-            this.DLChromiumLabel.Text = "Downloading Chromium...";
-            this.DLChromiumLabel.Visible = false;
-            this.DLChromiumLabel.Click += new System.EventHandler(this.DLChromiumLabel_Click);
+            this.StatusLabel.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left) 
+            | System.Windows.Forms.AnchorStyles.Right)));
+            this.StatusLabel.AutoEllipsis = true;
+            this.StatusLabel.Location = new System.Drawing.Point(13, 296);
+            this.StatusLabel.Name = "StatusLabel";
+            this.StatusLabel.Size = new System.Drawing.Size(758, 15);
+            this.StatusLabel.TabIndex = 1007;
             // 
             // Add
             // 
@@ -1054,10 +1117,10 @@ namespace RBX_Alt_Manager
             this.AllowDrop = true;
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
-            this.ClientSize = new System.Drawing.Size(784, 301);
+            this.ClientSize = new System.Drawing.Size(784, 319);
             this.Controls.Add(this.Remove);
             this.Controls.Add(this.Add);
-            this.Controls.Add(this.DLChromiumLabel);
+            this.Controls.Add(this.StatusLabel);
             this.Controls.Add(this.ShuffleIcon);
             this.Controls.Add(this.HistoryIcon);
             this.Controls.Add(this.ConfigButton);
@@ -1085,12 +1148,13 @@ namespace RBX_Alt_Manager
             this.Controls.Add(this.JobID);
             this.Controls.Add(this.PlaceID);
             this.Controls.Add(this.AccountsView);
+            this.Controls.Add(this.SearchBox);
+            this.Controls.Add(this.FavoritesOnly);
             this.Controls.Add(this.PasswordPanel);
-            this.Controls.Add(this.DownloadProgressBar);
             this.HelpButton = true;
             this.Icon = ((System.Drawing.Icon)(resources.GetObject("$this.Icon")));
             this.MaximizeBox = false;
-            this.MinimumSize = new System.Drawing.Size(800, 340);
+            this.MinimumSize = new System.Drawing.Size(800, 358);
             this.Name = "AccountManager";
             this.Text = "Roblox Account Manager";
             this.FormClosing += new System.Windows.Forms.FormClosingEventHandler(this.AccountManager_FormClosing);
@@ -1120,6 +1184,14 @@ namespace RBX_Alt_Manager
         private System.Windows.Forms.Label LabelJobID;
         private MenuButton Add;
         private System.Windows.Forms.Button Remove;
+        private BrightIdeasSoftware.OLVColumn FavoriteColumn;
+        private BrightIdeasSoftware.OLVColumn TagsColumn;
+        private BrightIdeasSoftware.OLVColumn SessionColumn;
+        private Classes.BorderedTextBox SearchBox;
+        private System.Windows.Forms.Button FavoritesOnly;
+        private System.Windows.Forms.ToolStripMenuItem favoriteToolStripMenuItem;
+        private System.Windows.Forms.ToolStripMenuItem editTagsToolStripMenuItem;
+        private System.Windows.Forms.ToolStripMenuItem checkSessionsToolStripMenuItem;
         private System.Windows.Forms.Button JoinServer;
         private System.Windows.Forms.Button SetDescription;
         private Classes.BorderedRichTextBox DescriptionBox;
@@ -1176,7 +1248,6 @@ namespace RBX_Alt_Manager
         private System.Windows.Forms.ToolStripMenuItem ShowDetailsToolStripMenuItem;
         private System.Windows.Forms.ContextMenuStrip AddAccountsStrip;
         private System.Windows.Forms.ToolStripMenuItem manualToolStripMenuItem;
-        private System.Windows.Forms.ToolStripMenuItem bulkUserPassToolStripMenuItem;
         private System.Windows.Forms.ToolStripMenuItem byCookieToolStripMenuItem;
         private System.Windows.Forms.ContextMenuStrip OpenBrowserStrip;
         private System.Windows.Forms.ToolStripMenuItem customURLToolStripMenuItem;
@@ -1199,7 +1270,6 @@ namespace RBX_Alt_Manager
         private System.Windows.Forms.Timer PresenceUpdateTimer;
         private System.Windows.Forms.ToolStripMenuItem quickLogInToolStripMenuItem;
         private System.Windows.Forms.ToolStripMenuItem customURLJSToolStripMenuItem;
-        private System.Windows.Forms.ProgressBar DownloadProgressBar;
-        private System.Windows.Forms.Label DLChromiumLabel;
+        private System.Windows.Forms.Label StatusLabel;
     }
 }

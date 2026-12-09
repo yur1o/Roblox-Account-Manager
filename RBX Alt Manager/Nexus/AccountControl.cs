@@ -12,6 +12,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -30,7 +31,7 @@ namespace RBX_Alt_Manager.Forms
         private static readonly object SaveLock = new object();
 
         public static AccountControl Instance;
-        public static WebSocketServer Server;
+        public static HttpServer Server;
 
         public Dictionary<WebSocketContext, ControlledAccount> ContextList = new Dictionary<WebSocketContext, ControlledAccount>();
         public List<ControlledAccount> Accounts = new List<ControlledAccount>();
@@ -102,13 +103,24 @@ namespace RBX_Alt_Manager.Forms
             if (Port < 1 || Port > 65535)
                 throw new Exception("Port can not be less than 1 or more than 65535");
 
-            Server = new WebSocketServer(AccountManager.AccountControl.Get<bool>("AllowExternalConnections") ? IPAddress.Any : IPAddress.Loopback, Port, false);
+            Server = new HttpServer(AccountManager.AccountControl.Get<bool>("AllowExternalConnections") ? IPAddress.Any : IPAddress.Loopback, Port, false);
 
 #if DEBUG
             Server.Log.Level = LogLevel.Debug;
 #endif
 
             Server.AddWebSocketService<WebsocketServer>("/Nexus");
+
+            Server.OnGet += (s, e) =>
+            {
+                if (e.Request.Url.AbsolutePath == "/Nexus.lua")
+                {
+                    e.Response.ContentType = "text/plain; charset=utf-8";
+                    e.Response.WriteContent(new UTF8Encoding(false).GetBytes(Resources.NexusScript));
+                }
+                else
+                    e.Response.StatusCode = 404;
+            };
 
             Server.Start();
 
@@ -306,7 +318,7 @@ namespace RBX_Alt_Manager.Forms
             try { Listener.Wait(50); }
             catch (InvalidOperationException x)
             {
-                MessageBox.Show($"{x.Message} {x.StackTrace}", "Account Control", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Dialogs.Show(this, $"{x.Message} {x.StackTrace}", "Account Control", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 Hide();
             }
 
@@ -429,7 +441,7 @@ namespace RBX_Alt_Manager.Forms
         {
             if (AccountsView.SelectedObjects.Count == 0) return;
 
-            if (AccountsView.SelectedObjects.Count == 1 || (AccountsView.SelectedObjects.Count > 1 && MessageBox.Show($"Are you sure you want to apply these edits to {AccountsView.SelectedObjects.Count} accounts?", "Warning", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes))
+            if (AccountsView.SelectedObjects.Count == 1 || (AccountsView.SelectedObjects.Count > 1 && Dialogs.Show(this, $"Are you sure you want to apply these edits to {AccountsView.SelectedObjects.Count} accounts?", "Warning", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes))
             {
                 foreach (ControlledAccount account in AccountsView.SelectedObjects)
                     account.AutoExecute = AutoExecuteScriptBox.Text;
@@ -471,12 +483,12 @@ namespace RBX_Alt_Manager.Forms
         {
             string path = Path.Combine(Environment.CurrentDirectory, "Nexus.lua");
 
-            File.WriteAllText(path, Resources.NexusLoader);
+            File.WriteAllText(path, Resources.NexusLoader.Replace("%NEXUS_PORT%", AccountManager.AccountControl.Get("NexusPort")));
 
             Process.Start("explorer.exe", "/select, " + path);
         }
 
-        private void NexusDocsButton_Click(object sender, EventArgs e) => Process.Start("https://github.com/ic3w0lf22/Roblox-Account-Manager/blob/master/RBX%20Alt%20Manager/Nexus/NexusDocs.md");
+        private void NexusDocsButton_Click(object sender, EventArgs e) => Process.Start("https://github.com/" + Program.RepoSlug + "/blob/master/RBX%20Alt%20Manager/Nexus/NexusDocs.md");
 
         private async void AutoRelaunchTimer_Tick(object sender, EventArgs e)
         {
@@ -521,7 +533,7 @@ namespace RBX_Alt_Manager.Forms
 
         private void removeToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            if (MessageBox.Show("Are you sure?", "Account Control", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+            if (Dialogs.Show(this, "Are you sure?", "Account Control", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
             {
                 foreach (ControlledAccount acc in AccountsView.SelectedObjects)
                     Accounts.Remove(acc);

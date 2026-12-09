@@ -37,7 +37,7 @@ namespace RBX_Alt_Manager.Forms
             this.AsyncJoinCB = new System.Windows.Forms.CheckBox();
             this.DelayLabel = new System.Windows.Forms.Label();
             this.LaunchDelayNumber = new System.Windows.Forms.NumericUpDown();
-            this.SavePasswordCB = new System.Windows.Forms.CheckBox();
+            this.ClearPasswordsButton = new System.Windows.Forms.Button();
             this.DisableAgingAlertCB = new System.Windows.Forms.CheckBox();
             this.HideMRobloxCB = new System.Windows.Forms.CheckBox();
             this.StartOnPCStartup = new System.Windows.Forms.CheckBox();
@@ -99,7 +99,7 @@ namespace RBX_Alt_Manager.Forms
             this.SettingsLayoutPanel.Controls.Add(this.AsyncJoinCB);
             this.SettingsLayoutPanel.Controls.Add(this.DelayLabel);
             this.SettingsLayoutPanel.Controls.Add(this.LaunchDelayNumber);
-            this.SettingsLayoutPanel.Controls.Add(this.SavePasswordCB);
+            this.SettingsLayoutPanel.Controls.Add(this.ClearPasswordsButton);
             this.SettingsLayoutPanel.Controls.Add(this.DisableAgingAlertCB);
             this.SettingsLayoutPanel.Controls.Add(this.HideMRobloxCB);
             this.SettingsLayoutPanel.Controls.Add(this.StartOnPCStartup);
@@ -176,18 +176,17 @@ namespace RBX_Alt_Manager.Forms
             0});
             this.LaunchDelayNumber.ValueChanged += new System.EventHandler(this.LaunchDelayNumber_ValueChanged);
             // 
-            // SavePasswordCB
+            // ClearPasswordsButton
             // 
-            this.SavePasswordCB.AutoSize = true;
-            this.SettingsLayoutPanel.SetFlowBreak(this.SavePasswordCB, true);
-            this.SavePasswordCB.Location = new System.Drawing.Point(15, 61);
-            this.SavePasswordCB.Name = "SavePasswordCB";
-            this.SavePasswordCB.Size = new System.Drawing.Size(105, 17);
-            this.SavePasswordCB.TabIndex = 2;
-            this.SavePasswordCB.Text = "Save Passwords";
-            this.Helper.SetToolTip(this.SavePasswordCB, "Save passwords when logging in.");
-            this.SavePasswordCB.UseVisualStyleBackColor = true;
-            this.SavePasswordCB.CheckedChanged += new System.EventHandler(this.SavePasswordCB_CheckedChanged);
+            this.SettingsLayoutPanel.SetFlowBreak(this.ClearPasswordsButton, true);
+            this.ClearPasswordsButton.Location = new System.Drawing.Point(15, 61);
+            this.ClearPasswordsButton.Name = "ClearPasswordsButton";
+            this.ClearPasswordsButton.Size = new System.Drawing.Size(263, 23);
+            this.ClearPasswordsButton.TabIndex = 2;
+            this.ClearPasswordsButton.Text = "Clear Saved Passwords";
+            this.Helper.SetToolTip(this.ClearPasswordsButton, "Deletes the passwords stored with your accounts. New logins no longer save passwords.");
+            this.ClearPasswordsButton.UseVisualStyleBackColor = true;
+            this.ClearPasswordsButton.Click += new System.EventHandler(this.ClearPasswordsButton_Click);
             // 
             // DisableAgingAlertCB
             // 
@@ -755,7 +754,7 @@ namespace RBX_Alt_Manager.Forms
         private System.Windows.Forms.FlowLayoutPanel SettingsLayoutPanel;
         private System.Windows.Forms.CheckBox AutoUpdateCB;
         private System.Windows.Forms.CheckBox AsyncJoinCB;
-        private System.Windows.Forms.CheckBox SavePasswordCB;
+        private System.Windows.Forms.Button ClearPasswordsButton;
         private System.Windows.Forms.CheckBox DisableAgingAlertCB;
         private System.Windows.Forms.CheckBox HideMRobloxCB;
         private System.Windows.Forms.Label DelayLabel;

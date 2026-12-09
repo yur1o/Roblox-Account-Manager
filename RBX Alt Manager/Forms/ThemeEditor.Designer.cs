@@ -37,6 +37,8 @@
             this.HideHeaders = new System.Windows.Forms.Button();
             this.ToggleDarkTopBar = new System.Windows.Forms.Button();
             this.ToggleTransparentBG = new System.Windows.Forms.Button();
+            this.DarkPreset = new System.Windows.Forms.Button();
+            this.LightPreset = new System.Windows.Forms.Button();
             this.SuspendLayout();
             // 
             // SetBG
@@ -134,11 +136,33 @@
             this.ToggleTransparentBG.Visible = false;
             this.ToggleTransparentBG.Click += new System.EventHandler(this.ToggleTransparentBG_Click);
             // 
+            // DarkPreset
+            // 
+            this.DarkPreset.Location = new System.Drawing.Point(13, 152);
+            this.DarkPreset.Name = "DarkPreset";
+            this.DarkPreset.Size = new System.Drawing.Size(120, 23);
+            this.DarkPreset.TabIndex = 8;
+            this.DarkPreset.Text = "Dark preset";
+            this.DarkPreset.UseVisualStyleBackColor = true;
+            this.DarkPreset.Click += new System.EventHandler(this.DarkPreset_Click);
+            // 
+            // LightPreset
+            // 
+            this.LightPreset.Location = new System.Drawing.Point(139, 152);
+            this.LightPreset.Name = "LightPreset";
+            this.LightPreset.Size = new System.Drawing.Size(108, 23);
+            this.LightPreset.TabIndex = 9;
+            this.LightPreset.Text = "Light preset";
+            this.LightPreset.UseVisualStyleBackColor = true;
+            this.LightPreset.Click += new System.EventHandler(this.LightPreset_Click);
+            // 
             // ThemeEditor
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
-            this.ClientSize = new System.Drawing.Size(259, 155);
+            this.ClientSize = new System.Drawing.Size(259, 186);
+            this.Controls.Add(this.LightPreset);
+            this.Controls.Add(this.DarkPreset);
             this.Controls.Add(this.ToggleTransparentBG);
             this.Controls.Add(this.ToggleDarkTopBar);
             this.Controls.Add(this.HideHeaders);
@@ -168,5 +192,7 @@
         private System.Windows.Forms.Button HideHeaders;
         private System.Windows.Forms.Button ToggleDarkTopBar;
         private System.Windows.Forms.Button ToggleTransparentBG;
+        private System.Windows.Forms.Button DarkPreset;
+        private System.Windows.Forms.Button LightPreset;
     }
 }

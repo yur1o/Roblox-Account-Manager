@@ -1,0 +1,346 @@
+using RBX_Alt_Manager.Forms;
+using Microsoft.Win32;
+using RBX_Alt_Manager.Classes;
+using Sodium;
+using System.Security.Cryptography;
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace RBX_Alt_Manager
+{
+    // The parts of AccountManager that exist for the HTML window (ModernShell): showing/hiding the two windows and the helpers the bridge calls.
+    // AccountManager always stays the main form and the owner of all state; when the modern window is up it is only hidden.
+    public partial class AccountManager
+    {
+        public const string WebViewMissingMessage = "Modern UI needs the Microsoft WebView2 Runtime — using the classic window.";
+
+        private ModernShell Shell;
+        private bool ModernWanted;
+        private bool ModernStarting;
+        private bool ClassicParked; // the classic window is parked off-screen until we know whether the HTML window works
+
+        public static event Action AccountsChanged;
+        public static event Action<string> StatusChanged;
+
+        // The server list / Utilities form owns the Watcher controls and timers; the modern page drives them through it.
+        public ServerList Servers => ServerListForm;
+
+        // The window the secondary classic forms (server list, settings) line up next to.
+        public Form HostForm => Shell != null && Shell.Visible ? (Form)Shell : this;
+
+        public bool ModernShown => Shell != null && Shell.Visible;
+
+        // The modern window when it is up and usable, else null (Dialogs.cs then falls back to classic message boxes).
+        public ModernShell ModernHost => Shell != null && Shell.Ready && Shell.Visible && !Shell.IsDisposed ? Shell : null;
+
+        // The avatar change found assets that can't be worn: lists them in the modern window. False when the classic MissingAssets window must be used.
+        public bool ShowMissingAssetsModern(Account Target, long[] AssetIds)
+        {
+            ModernShell Host = ModernHost;
+
+            if (Host == null || !Host.PageReady) return false;
+
+            Host.PostEvent("missingAssets", new { userId = Target.UserID, assetIds = AssetIds.Take(100).ToArray() });
+
+            return true;
+        }
+
+        // Safe from any thread; subscribers run on the UI thread.
+        public static void NotifyAccountsChanged()
+        {
+            AccountManager I = Instance;
+
+            if (I == null || !I.IsHandleCreated || AccountsChanged == null) return;
+
+            try { I.BeginInvoke((Action)(() => AccountsChanged?.Invoke())); }
+            catch (InvalidOperationException) { } // closing
+        }
+
+        // Called at the end of the constructor: with the modern window on, the classic one starts parked off-screen so it never flashes.
+        private void PrepareModern()
+        {
+            ModernWanted = General.Get<bool>("ModernUI");
+
+            if (!ModernWanted) return;
+
+            ClassicParked = true;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            Location = new Point(-32000, -32000);
+        }
+
+        private bool ShownDone;
+
+        private void StartModern()
+        {
+            ShownDone = true;
+
+            if (!ModernWanted) return;
+
+            if (PasswordPanel.Visible) ShowClassic(); // the unlock screen lives in the classic window; the modern one opens once it is unlocked
+            else _ = EnterModernAsync();
+        }
+
+        private void OnPasswordPanelChanged()
+        {
+            if (!ModernWanted || !ShownDone) return;
+
+            if (PasswordPanel.Visible)
+            {
+                if (Shell != null && Shell.Visible) Shell.Hide();
+
+                ShowClassic();
+            }
+            else _ = EnterModernAsync();
+        }
+
+        private async Task EnterModernAsync()
+        {
+            if (ModernStarting) return;
+
+            ModernStarting = true;
+
+            try
+            {
+                if (Shell == null)
+                {
+                    if (ModernShell.RuntimeVersion() == null) { FallBackToClassic("WebView2 runtime not found"); return; }
+
+                    Shell = new ModernShell();
+                    Shell.Show();
+
+                    if (!await Shell.InitializeAsync())
+                    {
+                        Shell.Quit();
+                        Shell = null;
+
+                        FallBackToClassic("WebView2 failed to initialize");
+
+                        return;
+                    }
+                }
+
+                Shell.Show();
+                Shell.Activate();
+
+                ClassicParked = false;
+                Hide(); // stays the main form, just not visible
+            }
+            finally { ModernStarting = false; }
+        }
+
+        private void FallBackToClassic(string Reason)
+        {
+            Program.Logger.Warn($"Modern UI unavailable ({Reason}); using the classic window.");
+
+            ModernWanted = false; // for this run only, the setting stays as the user left it
+
+            ShowClassic();
+            SetStatus(WebViewMissingMessage);
+        }
+
+        private void ShowClassic()
+        {
+            if (ClassicParked)
+            {
+                ClassicParked = false;
+                ShowInTaskbar = true;
+                CenterToScreen();
+            }
+
+            Show();
+            Activate();
+        }
+
+        // ---- helpers for ModernBridge ----
+
+        public bool HideUsernamesOn => HideUsernamesCheckbox.Checked;
+
+        public string PlaceText { get => PlaceID.Text; set { if (PlaceID.Text != value) PlaceID.Text = value; } }
+
+        public string FollowUserText { get => UserID.Text; set => UserID.Text = value; }
+
+        public Task CheckSessionsFor(List<Account> Targets) => CheckSessions(Targets);
+
+        public void SetHideUsernames(bool On)
+        {
+            HideUsernamesCheckbox.Checked = On; // its handler records the setting and re-filters
+            IniSettings.Save("RAMSettings.ini");
+            NotifyAccountsChanged();
+        }
+
+        // "windows" (locked to this Windows account), "password" or "none".
+        public string EncryptionMode =>
+            !PasswordHash.IsEmpty ? "password" : File.Exists(Path.Combine(Environment.CurrentDirectory, "NoEncryption.IUnderstandTheRisks.iautamor")) ? "none" : "windows";
+
+        // Auto cookie refresh signs the account out of other devices, so turning it on asks first (same wording as the startup confirmation).
+        public bool SetAutoCookieRefresh(bool On)
+        {
+            if (On && !Utilities.YesNoPrompt("Roblox Account Manager", "Turn on automatic cookie refresh?", "To renew its cookie, this signs the account out of all other devices when it has not been used for 20+ days.", false)) return false;
+
+            General.Set("AutoCookieRefresh", On ? "true" : "false");
+            General.Set("AutoCookieRefreshConfirmed", "true");
+            IniSettings.Save("RAMSettings.ini");
+
+            if (AutoCookieRefresh != null) AutoCookieRefresh.Enabled = On;
+
+            return true;
+        }
+
+        public void SetMultiRoblox(bool On)
+        {
+            General.Set("EnableMultiRbx", On ? "true" : "false");
+            IniSettings.Save("RAMSettings.ini");
+
+            UpdateMultiRoblox(); // the page shows Active / Waiting for Roblox to close
+        }
+
+        public void SetAccountControlEnabled(bool On)
+        {
+            AccountControl.Set("Enabled", On ? "true" : "false");
+            IniSettings.Save("RAMSettings.ini");
+        }
+
+        // The modern encryption dialog: same crypto and storage as the classic password panel (CryptoHash, DPAPI-wrapped PasswordHash, SaveAccounts).
+        // Returns a message for the user, or null once the change is saved. Passwords are only read here and never returned or logged.
+        public string ChangeEncryption(string Mode, string Current, string Password, string Confirm)
+        {
+            if (PasswordPanel.Visible) return "Unlock your accounts first.";
+
+            ReadOnlyMemory<byte> Before = PasswordHash;
+
+            if (!Before.IsEmpty) // locked with a password now: prove it first, like the classic panel does
+            {
+                if (Current.Length < 4) return "Enter your current password.";
+
+                if (!ProtectedData.Unprotect(Before.ToArray(), Array.Empty<byte>(), DataProtectionScope.CurrentUser).SequenceEqual(CryptoHash.Hash(Current))) return "That is not your current password.";
+            }
+
+            if (Mode == "password")
+            {
+                if (Password.Length < 4) return "Your password must contain 4 or more characters.";
+                if (Password != Confirm) return "The two passwords don't match.";
+            }
+
+            try
+            {
+                PasswordHash = Mode == "password"
+                    ? new ReadOnlyMemory<byte>(ProtectedData.Protect(CryptoHash.Hash(Password), Array.Empty<byte>(), DataProtectionScope.CurrentUser))
+                    : Array.Empty<byte>();
+
+                SaveAccounts(true, true);
+            }
+            catch
+            {
+                PasswordHash = Before; // the file is written last and atomically, so it still matches the old hash
+
+                throw;
+            }
+
+            return null;
+        }
+
+        // ---- settings shared by the classic SettingsForm and the modern Settings page ----
+
+        private const string StartupKeyPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
+
+        // True when RAM is in the Windows Run key; also repairs the stored path when the exe was moved.
+        public static bool GetRunOnStartup()
+        {
+            try
+            {
+                using (RegistryKey Key = Registry.CurrentUser.OpenSubKey(StartupKeyPath, true))
+                {
+                    if (!(Key?.GetValue(Application.ProductName) is string Existing)) return false;
+
+                    if (Existing != Application.ExecutablePath) Key.SetValue(Application.ProductName, Application.ExecutablePath);
+
+                    return true;
+                }
+            }
+            catch { return false; }
+        }
+
+        public static void SetRunOnStartup(bool On)
+        {
+            using (RegistryKey Key = Registry.CurrentUser.OpenSubKey(StartupKeyPath, true))
+            {
+                if (On) Key?.SetValue(Application.ProductName, Application.ExecutablePath);
+                else Key?.DeleteValue(Application.ProductName, false);
+            }
+        }
+
+        // True when a custom ClientAppSettings file is configured and still on disk.
+        public static bool HasCustomClientSettings() => General.Exists("CustomClientSettings") && File.Exists(General.Get<string>("CustomClientSettings"));
+
+        // Copies a user-picked JSON file next to the app and points the setting at it. Returns an error text, or null on success.
+        public static string SetCustomClientSettings(string Source)
+        {
+            try
+            {
+                if (!File.Exists(Source) || new FileInfo(Source).Length > 1000000 || !File.ReadAllText(Source).TryParseJson<object>(out _)) return "Invalid file selected, make sure it contains valid JSON";
+
+                string FileName = Path.Combine(Environment.CurrentDirectory, "CustomClientAppSettings.json");
+
+                File.Copy(Source, FileName, true);
+                General.Set("CustomClientSettings", FileName);
+                IniSettings.Save("RAMSettings.ini");
+
+                return null;
+            }
+            catch (Exception x) { return "The file could not be read: " + x.Message; }
+        }
+
+        public static void ClearCustomClientSettings()
+        {
+            General.RemoveProperty("CustomClientSettings");
+            IniSettings.Save("RAMSettings.ini");
+        }
+
+        // Copies this exe to "Auto Update.exe" and starts it with -update, then exits (the classic "Force Update" button).
+        public static void ForceUpdate()
+        {
+            if (!Utilities.YesNoPrompt("Auto Update", "Are you sure you want to update?", "", false)) return;
+
+            string AFN = Path.Combine(Directory.GetCurrentDirectory(), "Auto Update.exe");
+            File.WriteAllBytes(AFN, File.ReadAllBytes(Application.ExecutablePath));
+            Process.Start(AFN, "-update");
+            Environment.Exit(1);
+        }
+
+        // Launch priority (0-10, higher launches first). Callers validate the range.
+        public void SetPriority(List<Account> Targets, int Value)
+        {
+            foreach (Account a in Targets) a.Priority = Value;
+
+            SaveAccounts();
+            RefreshView();
+        }
+
+        // Replaces all of one account's custom fields. Callers validate names and lengths.
+        public void SetCustomFields(Account Target, Dictionary<string, string> Fields)
+        {
+            Target.CustomFields = Fields;
+
+            SaveAccounts();
+            RefreshView();
+        }
+
+        // The recent places list for the launch panel; the list is filled on a background thread, so copy defensively.
+        public List<(long PlaceId, string Name)> RecentPlaces()
+        {
+            try
+            {
+                return (RecentGames ?? new List<Game>()).ToArray().Where(g => g?.Details != null && g.Details.placeId > 0)
+                    .Reverse().Select(g => (g.Details.placeId, g.Details.filteredName ?? g.Details.name ?? string.Empty)).ToList();
+            }
+            catch { return new List<(long, string)>(); }
+        }
+    }
+}

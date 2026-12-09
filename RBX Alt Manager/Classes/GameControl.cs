@@ -69,14 +69,14 @@ namespace RBX_Alt_Manager.Classes
         {
             if (AccountManager.LastValidAccount == null)
             {
-                MessageBox.Show("Select a valid account then try again", "Roblox Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Dialogs.Show("Select a valid account then try again", "Roblox Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
             RestRequest DetailsRequest = new RestRequest($"v1/games/multiget-place-details?placeIds={Game.Details.placeId}");
             DetailsRequest.AddCookie(".ROBLOSECURITY", AccountManager.LastValidAccount?.SecurityToken, "/", ".roblox.com");
 
-            Clipboard.SetText(ServerList.GamesClient.Execute(DetailsRequest).Content);
+            Clipboard.SetText(AccountManager.LastValidAccount.Execute(ServerList.GamesClient, DetailsRequest).Content);
         });
     }
 }

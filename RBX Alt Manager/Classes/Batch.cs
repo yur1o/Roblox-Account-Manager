@@ -164,6 +164,8 @@ namespace RBX_Alt_Manager.Classes
 
                 RestResponse DetailsResponse = await GamesAPI.ExecuteAsync(Request);
 
+                AccountManager.LastValidAccount?.ApplyRotatedCookie(DetailsResponse);
+
                 if (DetailsResponse.IsSuccessful)
                 {
                     GameDetails[] Games = JsonConvert.DeserializeObject<GameDetails[]>(DetailsResponse.Content); // JArray Places = JArray.Parse(DetailsResponse.Content);
@@ -192,6 +194,8 @@ namespace RBX_Alt_Manager.Classes
             Request.AddCookie(".ROBLOSECURITY", AccountManager.LastValidAccount?.SecurityToken, "/", ".roblox.com");
 
             var Response = await ThumbnailAPI.ExecuteAsync(Request);
+
+            AccountManager.LastValidAccount?.ApplyRotatedCookie(Response);
 
             if (!Response.IsSuccessful) {
                 Program.Logger.Error($"{Response.StatusCode} Asset Image request failed\nError: {Response.ErrorMessage}\nContent: {Response.Content}");

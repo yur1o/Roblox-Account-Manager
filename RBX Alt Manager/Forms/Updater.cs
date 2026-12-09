@@ -1,4 +1,5 @@
-﻿using IWshRuntimeLibrary;
+﻿using RBX_Alt_Manager.Classes;
+using IWshRuntimeLibrary;
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -76,17 +77,11 @@ namespace Auto_Update
 #else
             using var client = new HttpClient() { Timeout = TimeSpan.FromMinutes(20) };
             client.DefaultRequestHeaders.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/113.0.0.0 Safari/537.36");
-            string Releases = await client.GetStringAsync("https://api.github.com/repos/ic3w0lf22/Roblox-Account-Manager/releases/tags/0.0");
-            Match match = Regex.Match(Releases, @"""browser_download_url"":\s*""?([^""]+)");
+            string Releases = await client.GetStringAsync($"https://api.github.com/repos/{RBX_Alt_Manager.Program.RepoSlug}/releases/latest");
+            Match match = Regex.Match(Releases, @"""browser_download_url"":\s*""([^""]+\.zip)""");
 
             if (match.Success && match.Groups.Count >= 2)
             {
-                if (match.Groups[1].Value.Contains(".rar"))
-                {
-                    Environment.Exit(247);
-                    return;
-                }
-
                 string DownloadUrl = match.Groups[1].Value;
 
                 TotalDownloadSize = (await client.SendAsync(new HttpRequestMessage(HttpMethod.Head, DownloadUrl))).Content.Headers.ContentLength.Value;
@@ -170,7 +165,7 @@ namespace Auto_Update
                 SetStatus("Error");
                 Invoke(new Action(() =>
                 {
-                    var Result = MessageBox.Show(this, $"Something went wrong! \n{x.Message}\n{x.StackTrace}", "Auto Updater", MessageBoxButtons.RetryCancel, MessageBoxIcon.Error);
+                    var Result = Dialogs.Show(this, $"Something went wrong! \n{x.Message}\n{x.StackTrace}", "Auto Updater", MessageBoxButtons.RetryCancel, MessageBoxIcon.Error);
 
                     if (Result == DialogResult.Retry)
                     {

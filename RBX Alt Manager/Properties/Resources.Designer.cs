@@ -80,15 +80,6 @@ namespace RBX_Alt_Manager.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to https://github.com/ic3w0lf22/Roblox-Account-Manager/releases/download/3.5.2/CEF.zip.
-        /// </summary>
-        internal static string CefSharpDownload {
-            get {
-                return ResourceManager.GetString("CefSharpDownload", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   Looks up a localized resource of type System.Drawing.Bitmap.
         /// </summary>
         internal static System.Drawing.Bitmap configIcon {
@@ -192,18 +183,9 @@ namespace RBX_Alt_Manager.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to &lt;style&gt;*{{color:rgba(232,230,227,1);font-family:Arial,Helvetica,sans-serif}}a{{color:#4892f1}}li{{font-size:20px}}body{{background-color:#131516}}code{{background-color:rgba(255,255,255,.12);font-size:18px}}&lt;/style&gt;&lt;script crossorigin=anonymous integrity=&quot;sha512-3gJwYpMe3QewGELv8k/BX9vcqhryRdzRMxVfq6ngyWXwo03GFEzjsUm8Q7RZcHPHksttq7/GFoxjCVUjkjvPdw==&quot;referrerpolicy=no-referrer src=https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.0/jquery.min.js&gt;&lt;/script&gt;&lt;script crossorigin=anonymous integrity=&quot;sha512-lbwH47 [rest of string was truncated]&quot;;.
-        /// </summary>
-        internal static string ManualInstallHTML {
-            get {
-                return ResourceManager.GetString("ManualInstallHTML", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   Looks up a localized string similar to Nexus_Version = 104
         ///
-        ///local FileName, Success, Error, Function = &apos;ic3w0lf22.Nexus.lua&apos;
+        ///local FileName, Success, Error, Function = &apos;RAM.Nexus.lua&apos;
         ///
         ///if isfile and readfile and isfile(FileName) then -- Execute ASAP, update later.
         ///	Function, Error = loadstring(readfile(FileName), &apos;Nexus&apos;)
@@ -217,11 +199,20 @@ namespace RBX_Alt_Manager.Properties {
         ///
         ///for i=1, 10 do
         ///	Success, Error = pcall(function()
-        ///		local Response = (http_request or (syn and syn.request)) { Method = &apos;GET&apos;, Url = &apos;https://raw.githubusercontent.com/ic3w0lf22/Roblox-Accoun [rest of string was truncated]&quot;;.
+        ///		local Response = (http_request or (syn and syn.request)) { Method = &apos;GET&apos;, Url = &apos;http://localhost:%NEXUS_PORT%/Nexus.lua [rest of string was truncated]&quot;;.
         /// </summary>
         internal static string NexusLoader {
             get {
                 return ResourceManager.GetString("NexusLoader", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string. The served Nexus.lua script.
+        /// </summary>
+        internal static string NexusScript {
+            get {
+                return ResourceManager.GetString("NexusScript", resourceCulture);
             }
         }
         

@@ -24,6 +24,17 @@ using System.Windows.Forms;
 
 public static class Utilities
 {
+    // Roblox clients are started either with classic flags (-t ticket -j script -b tracker) or, since the newer launcher, with a roblox-player: URI (...+gameinfo:...+browsertrackerid:N+...)
+    public static bool IsLaunchedClient(string CommandLine) =>
+        !string.IsNullOrEmpty(CommandLine) && !CommandLine.StartsWith("\\??\\") && (CommandLine.Contains("-t ") || CommandLine.Contains("-j ") || CommandLine.Contains("roblox-player:"));
+
+    public static string ClientTrackerId(string CommandLine)
+    {
+        var M = string.IsNullOrEmpty(CommandLine) ? System.Text.RegularExpressions.Match.Empty : System.Text.RegularExpressions.Regex.Match(CommandLine, @"(?:\-b |browsertrackerid:)(\d+)");
+
+        return M.Success ? M.Groups[1].Value : string.Empty;
+    }
+
     [DllImport("user32.dll")]
     public static extern bool PostMessage(IntPtr hWnd, UInt32 Msg, int wParam, int lParam);
 
@@ -146,6 +157,8 @@ public static Color Lerp(this Color s, Color t, float k)
 
         await GetServers();
 
+        ValidServers = ServerHistory.Allowed(PlaceId, ValidServers); // hop never picks a blacklisted or just-failed server
+
         if (ValidServers.Count == 0) return string.Empty;
 
         return ValidServers[ChooseLowestServer ? 0 : RNG.Next(ValidServers.Count)];
@@ -212,35 +225,27 @@ public static Color Lerp(this Color s, Color t, float k)
         baseDir.Delete(true);
     }
 
-    public static bool YesNoPrompt(string Caption, string Instruction, string Text, bool CanSave = true, bool SaveIfNo = true)
+    // Auth tickets, launch links and cookies sit on the clipboard where any program can read them, so remove them again unless the user copied something else since.
+    public static void SetSensitiveClipboard(string Text, int ClearAfterMs = 30000)
     {
-        string Hash = MD5($"{Caption}.{Instruction}.{Text}");
+        Clipboard.SetText(Text);
 
-        if (CanSave && AccountManager.Prompts.Exists(Hash))
-            return AccountManager.Prompts.Get<bool>(Hash);
+        var ClearTimer = new System.Windows.Forms.Timer { Interval = ClearAfterMs };
 
-        TaskDialog Dialog = TaskDialog.IsPlatformSupported == true ? new TaskDialog()
+        ClearTimer.Tick += (s, e) =>
         {
-            Caption = Caption,
-            InstructionText = Instruction,
-            Text = Text,
-            FooterCheckBoxText = CanSave ? "Don't show this again and remember my choice" : null,
-            StandardButtons = TaskDialogStandardButtons.Yes | TaskDialogStandardButtons.No,
-        } : null;
+            ClearTimer.Stop();
+            ClearTimer.Dispose();
 
-        var DR = Dialog?.Show();
+            try { if (Clipboard.ContainsText() && Clipboard.GetText() == Text) Clipboard.Clear(); }
+            catch (System.Runtime.InteropServices.ExternalException) { } // clipboard locked by another program; nothing more we can do
+        };
 
-        if (CanSave && Dialog?.FooterCheckBoxChecked == true)
-        {
-            if (SaveIfNo || (!SaveIfNo && DR == TaskDialogResult.Yes))
-            {
-                AccountManager.Prompts.Set(Hash, DR == TaskDialogResult.Yes ? "true" : "false");
-                AccountManager.IniSettings.Save("RAMSettings.ini");
-            }
-        }
-
-        return DR != null ? DR == TaskDialogResult.Yes : MessageBox.Show($"{Instruction}\n{Text}", Caption, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes;
+        ClearTimer.Start();
     }
+
+    // Kept for the many call sites; the work (in-page modal or classic TaskDialog) lives in Dialogs.
+    public static bool YesNoPrompt(string Caption, string Instruction, string Text, bool CanSave = true, bool SaveIfNo = true) => Dialogs.YesNoRemember(Caption, Instruction, Text, CanSave, SaveIfNo);
 
     public static void ApplyTheme(this Control.ControlCollection Controls)
     {

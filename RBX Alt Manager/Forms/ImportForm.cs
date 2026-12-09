@@ -1,6 +1,9 @@
 ﻿using RBX_Alt_Manager.Forms;
 using System;
 using System.Drawing;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace RBX_Alt_Manager
@@ -70,21 +73,48 @@ namespace RBX_Alt_Manager
             Hide();
         }
 
-        private void ImportButton_Click(object sender, EventArgs e)
+        private CancellationTokenSource ImportCancel;
+
+        // While an import runs this button becomes "Cancel", which stops after the current item.
+        private async void ImportButton_Click(object sender, EventArgs e)
         {
-            string[] List = Accounts.Text.Split('\n');
+            if (ImportCancel != null)
+            {
+                ImportCancel.Cancel();
+                ImportButton.Enabled = false;
+
+                return;
+            }
+
+            string[] List = Accounts.Text.Split('\n').Select(Line => Line.Trim()).Where(Line => Line.Length > 0).ToArray();
+
+            if (List.Length == 0) return;
+
+            string Caption = label1.Text;
+            int Done = 0;
 
             Accounts.Text = string.Empty;
+            Accounts.ReadOnly = true;
+            ImportButton.Text = "Cancel";
 
-            foreach (string Token in List)
+            using (ImportCancel = new CancellationTokenSource())
             {
-                Account NewAccount = AccountManager.AddAccount(Token);
+                CancellationToken Token = ImportCancel.Token;
 
-                if (NewAccount != null)
-                    Accounts.Text += $"Added {NewAccount.Username}";
-                else
-                    Accounts.Text += $"Failed to add {Token}";
+                Done = await AccountManager.ImportCookies(List,
+                    OnStart: Index => label1.Text = $"Importing {Index} / {List.Length}",
+                    OnDone: (Index, NewAccount, Error) => Accounts.AppendText(NewAccount != null ? $"Added {NewAccount.Username}\r\n" : $"Failed to add an account: {Error}\r\n"),
+                    Token: Token);
+
+                if (Done < List.Length)
+                    Accounts.AppendText($"Cancelled, {List.Length - Done} of {List.Length} not imported\r\n");
             }
+
+            ImportCancel = null;
+            Accounts.ReadOnly = false;
+            label1.Text = Caption;
+            ImportButton.Text = "Import";
+            ImportButton.Enabled = true;
         }
     }
 }

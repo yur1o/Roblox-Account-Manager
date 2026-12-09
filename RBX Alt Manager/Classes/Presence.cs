@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using System.Net;
 using System.Threading.Tasks;
 
 namespace RBX_Alt_Manager.Classes
@@ -20,12 +21,13 @@ namespace RBX_Alt_Manager.Classes
 
         public static RestClient PresenceClient = new RestClient("https://presence.roblox.com/");
 
-        public static async Task UpdatePresence(params long[] UserIds)
+        // Returns the HTTP status so the caller can back off on 429 (0 = no connection or no response).
+        public static async Task<HttpStatusCode> UpdatePresence(params long[] UserIds)
         {
-            if (!Utilities.IsConnectedToInternet()) return;
+            if (!Utilities.IsConnectedToInternet()) return 0;
 
             List<Account> Updated = new List<Account>();
-            var Response = await PresenceClient.PostAsync(new RestRequest("v1/presence/users", Method.Post).AddJsonBody(new { userIds = UserIds }));
+            var Response = await PresenceClient.ExecuteAsync(new RestRequest("v1/presence/users", Method.Post).AddJsonBody(new { userIds = UserIds })); // PostAsync throws on 429/network errors
 
             if (Response.IsSuccessful && JsonConvert.DeserializeObject(Response.Content) is JObject Data && Data.ContainsKey("userPresences"))
             {
@@ -38,7 +40,9 @@ namespace RBX_Alt_Manager.Classes
                     }
             }
 
-            AccountManager.Instance.InvokeIfRequired(() => AccountManager.Instance.AccountsView.RefreshObjects(Updated));
+            AccountManager.Instance.InvokeIfRequired(() => { AccountManager.Instance.AccountsView.RefreshObjects(Updated); AccountManager.NotifyAccountsChanged(); });
+
+            return Response.StatusCode;
         }
 
         public static async Task<Dictionary<long, UserPresence>> GetPresence(params long[] UserIds)
@@ -46,7 +50,7 @@ namespace RBX_Alt_Manager.Classes
             if (!Utilities.IsConnectedToInternet()) return null;
 
             var Dict = new Dictionary<long, UserPresence>();
-            var Response = await PresenceClient.PostAsync(new RestRequest("v1/presence/users", Method.Post).AddJsonBody(new { userIds = UserIds }));
+            var Response = await PresenceClient.ExecuteAsync(new RestRequest("v1/presence/users", Method.Post).AddJsonBody(new { userIds = UserIds })); // PostAsync throws on 429/network errors
 
             if (Response.IsSuccessful && JsonConvert.DeserializeObject(Response.Content) is JObject Data && Data.ContainsKey("userPresences"))
             {

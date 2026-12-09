@@ -1,4 +1,4 @@
-﻿using Microsoft.Win32;
+﻿using RBX_Alt_Manager.Classes;
 using System;
 using System.Diagnostics;
 using System.Drawing;
@@ -11,13 +11,38 @@ namespace RBX_Alt_Manager.Forms
     public partial class SettingsForm : Form
     {
         private bool SettingsLoaded = false;
-        private RegistryKey StartupKey;
+        private readonly CheckBox ActivityLogCB = new CheckBox { AutoSize = true, Text = "Record activity history" };
+        private readonly CheckBox PeriodicCheckCB = new CheckBox { AutoSize = true, Text = "Check all sessions every 6 hours (gently)" };
+        private readonly Button BackupButton = new Button { Text = "Back Up Accounts...", Size = new Size(269, 23) };
+        private readonly Button RestoreButton = new Button { Text = "Restore Backup...", Size = new Size(269, 23) };
+        private readonly Button HistoryButton = new Button { Text = "Activity History", Size = new Size(269, 23) };
+        private readonly CheckBox ModernUICB = new CheckBox { AutoSize = true, Text = "Use the modern window (applies after restart)" };
+        private ActivityHistoryForm HistoryForm;
 
         public SettingsForm()
         {
             AccountManager.SetDarkBar(Handle);
 
             InitializeComponent();
+
+            // data/security controls on the Miscellaneous tab (a flow panel), added before Rescale so they scale like the rest
+            foreach (Control c in new Control[] { ModernUICB, ActivityLogCB, PeriodicCheckCB, BackupButton, RestoreButton, HistoryButton })
+                MiscellaneousFlowPanel.Controls.Add(c);
+
+            ActivityLogCB.CheckedChanged += (s, e) => { if (SettingsLoaded) { AccountManager.General.Set("ActivityLog", ActivityLogCB.Checked ? "true" : "false"); AccountManager.IniSettings.Save("RAMSettings.ini"); } };
+            PeriodicCheckCB.CheckedChanged += (s, e) => { if (SettingsLoaded) AccountManager.Instance.SetPeriodicSessionCheck(PeriodicCheckCB.Checked); };
+            ModernUICB.CheckedChanged += (s, e) => { if (SettingsLoaded) { AccountManager.General.Set("ModernUI", ModernUICB.Checked ? "true" : "false"); AccountManager.IniSettings.Save("RAMSettings.ini"); } };
+            BackupButton.Click += (s, e) => AccountManager.Instance.BackUpAccounts();
+            RestoreButton.Click += (s, e) => AccountManager.Instance.RestoreBackup();
+            HistoryButton.Click += (s, e) =>
+            {
+                if (HistoryForm == null || HistoryForm.IsDisposed) HistoryForm = new ActivityHistoryForm();
+                else { HistoryForm.ApplyTheme(); HistoryForm.Reload(); }
+
+                HistoryForm.Show(this);
+                HistoryForm.BringToFront();
+            };
+
             this.Rescale();
         }
 
@@ -26,7 +51,7 @@ namespace RBX_Alt_Manager.Forms
             AutoUpdateCB.Checked = AccountManager.General.Get<bool>("CheckForUpdates");
             AsyncJoinCB.Checked = AccountManager.General.Get<bool>("AsyncJoin");
             LaunchDelayNumber.Value = AccountManager.General.Get<decimal>("AccountJoinDelay");
-            SavePasswordCB.Checked = AccountManager.General.Get<bool>("SavePasswords");
+            AutoCookieRefreshCB.Checked = AccountManager.General.Get<bool>("AutoCookieRefresh");
             DisableAgingAlertCB.Checked = AccountManager.General.Get<bool>("DisableAgingAlert");
             HideMRobloxCB.Checked = AccountManager.General.Get<bool>("HideRbxAlert");
             DisableImagesCB.Checked = AccountManager.General.Get<bool>("DisableImages");
@@ -46,26 +71,22 @@ namespace RBX_Alt_Manager.Forms
             PasswordTextBox.Text = AccountManager.WebServer.Get("Password");
             PortNumber.Value = AccountManager.WebServer.Get<decimal>("WebServerPort");
 
+            ModernUICB.Checked = AccountManager.General.Get<bool>("ModernUI");
+            ActivityLogCB.Checked = AccountManager.General.Get<bool>("ActivityLog");
+            PeriodicCheckCB.Checked = AccountManager.General.Get<bool>("PeriodicSessionCheck");
+
             PresenceCB.Checked = AccountManager.General.Get<bool>("ShowPresence");
             PresenceUpdateRateNum .Value = AccountManager.General.Get<int>("PresenceUpdateRate");
             UnlockFPSCB.Checked = AccountManager.General.Get<bool>("UnlockFPS");
             MaxFPSValue.Value = AccountManager.General.Get<int>("MaxFPSValue");
 
-            if (AccountManager.General.Exists("CustomClientSettings") && File.Exists(AccountManager.General.Get<string>("CustomClientSettings")))
+            if (AccountManager.HasCustomClientSettings())
             {
                 OverrideWithCustomCB.Checked = true;
                 UnlockFPSCB.Enabled = false;
             }
 
-            try { StartupKey = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", true); } catch { }
-
-            if (StartupKey != null && StartupKey.GetValue(Application.ProductName) is string ExistingPath)
-            {
-                if (ExistingPath != Application.ExecutablePath) // fix the path if moved
-                    StartupKey.SetValue(Application.ProductName, Application.ExecutablePath);
-
-                StartOnPCStartup.Checked = true;
-            }
+            StartOnPCStartup.Checked = AccountManager.GetRunOnStartup();
 
             SettingsLoaded = true;
 
@@ -114,13 +135,7 @@ namespace RBX_Alt_Manager.Forms
             AccountManager.IniSettings.Save("RAMSettings.ini");
         }
 
-        private void SavePasswordCB_CheckedChanged(object sender, EventArgs e)
-        {
-            if (!SettingsLoaded) return;
-
-            AccountManager.General.Set("SavePasswords", SavePasswordCB.Checked ? "true" : "false");
-            AccountManager.IniSettings.Save("RAMSettings.ini");
-        }
+        private void ClearPasswordsButton_Click(object sender, EventArgs e) => AccountManager.Instance.ClearSavedPasswords();
 
         private void DisableAgingAlertCB_CheckedChanged(object sender, EventArgs e)
         {
@@ -164,12 +179,15 @@ namespace RBX_Alt_Manager.Forms
             AccountManager.IniSettings.Save("RAMSettings.ini");
 
             if (!AccountManager.Instance.UpdateMultiRoblox())
-                MessageBox.Show("Roblox is currently running, multi roblox will not work if roblox is open.", "Roblox Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Dialogs.Show("Roblox is currently running. Multi Roblox will activate by itself once Roblox is closed.", "Roblox Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private void AutoCookieRefreshCB_CheckedChanged(object sender, EventArgs e)
         {
+            if (!SettingsLoaded) return;
+
             AccountManager.General.Set("AutoCookieRefresh", AutoCookieRefreshCB.Checked ? "true" : "false");
+            AccountManager.General.Set("AutoCookieRefreshConfirmed", "true"); // the user toggled it themselves
             AccountManager.IniSettings.Save("RAMSettings.ini");
 
             if (AccountManager.Instance.AutoCookieRefresh != null)
@@ -180,10 +198,7 @@ namespace RBX_Alt_Manager.Forms
         {
             if (!SettingsLoaded) return;
 
-            if (StartOnPCStartup.Checked)
-                StartupKey?.SetValue(Application.ProductName, Application.ExecutablePath);
-            else
-                StartupKey?.DeleteValue(Application.ProductName);
+            AccountManager.SetRunOnStartup(StartOnPCStartup.Checked);
         }
 
         private void EncryptionSelectionButton_Click(object sender, EventArgs e)
@@ -211,7 +226,7 @@ namespace RBX_Alt_Manager.Forms
             AccountManager.Developer.Set("EnableWebServer", EnableWSCB.Checked ? "true" : "false");
             AccountManager.IniSettings.Save("RAMSettings.ini");
 
-            MessageBox.Show("Roblox Account Manager must be restarted to enable this setting", "Roblox Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            Dialogs.Show("Roblox Account Manager must be restarted to enable this setting", "Roblox Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private void ERRPCB_CheckedChanged(object sender, EventArgs e)
@@ -261,7 +276,7 @@ namespace RBX_Alt_Manager.Forms
             AccountManager.WebServer.Set("AllowExternalConnections", AllowExternalConnectionsCB.Checked ? "true" : "false");
             AccountManager.IniSettings.Save("RAMSettings.ini");
 
-            MessageBox.Show("Roblox Account Manager must be restarted to enable this setting\n\nThis setting requires admin privileges", "Roblox Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            Dialogs.Show("Roblox Account Manager must be restarted to enable this setting\n\nThis setting requires admin privileges", "Roblox Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private void PortNumber_ValueChanged(object sender, EventArgs e)
@@ -326,7 +341,7 @@ namespace RBX_Alt_Manager.Forms
 
             void Remove()
             {
-                AccountManager.General.RemoveProperty("CustomClientSettings");
+                AccountManager.ClearCustomClientSettings();
                 OverrideWithCustomCB.Checked = false;
             }
 
@@ -334,33 +349,20 @@ namespace RBX_Alt_Manager.Forms
             {
                 if (CustomClientSettingsDialog.ShowDialog() == DialogResult.OK)
                 {
-                    if (File.Exists(CustomClientSettingsDialog.FileName) && File.ReadAllText(CustomClientSettingsDialog.FileName).TryParseJson<object>(out _))
-                    {
-                        string FileName = Path.Combine(Environment.CurrentDirectory, "CustomClientAppSettings.json");
+                    string Error = AccountManager.SetCustomClientSettings(CustomClientSettingsDialog.FileName);
 
-                        File.Copy(CustomClientSettingsDialog.FileName, FileName);
-                        AccountManager.General.Set("CustomClientSettings", FileName);
-                    }
-                    else
-                        MessageBox.Show("Invalid file selected, make sure it contains valid JSON", "Settings", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    if (Error != null) Dialogs.Show(Error, "Settings", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
                 else
                     Remove();
             }
             else
                 Remove();
-            
-            AccountManager.IniSettings.Save("RAMSettings.ini");
         }
 
         private void ForceUpdateButton_Click(object sender, EventArgs e)
         {
-            if (!Utilities.YesNoPrompt("Auto Update", "Are you sure you want to update?", "", false)) return;
-
-            string AFN = Path.Combine(Directory.GetCurrentDirectory(), "Auto Update.exe");
-            File.WriteAllBytes(AFN, File.ReadAllBytes(Application.ExecutablePath));
-            Process.Start(AFN, "-update");
-            Environment.Exit(1);
+            AccountManager.ForceUpdate();
         }
 
         #endregion

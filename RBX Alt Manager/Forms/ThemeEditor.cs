@@ -1,4 +1,5 @@
-﻿using FastColoredTextBoxNS;
+﻿using RBX_Alt_Manager.Classes;
+using FastColoredTextBoxNS;
 using System;
 using System.Drawing;
 using System.IO;
@@ -93,6 +94,36 @@ namespace RBX_Alt_Manager.Forms
                     control.ForeColor = ButtonsForeground;
                 }
             }
+        }
+
+        // Every value a theme file can hold. Light is the original system look.
+        public static void SetPreset(bool Dark)
+        {
+            Color Form = Dark ? ColorTranslator.FromHtml("#1E1E1E") : SystemColors.Control;
+            Color Text = Dark ? ColorTranslator.FromHtml("#E6E6E6") : SystemColors.ControlText;
+
+            AccountBackground = Dark ? ColorTranslator.FromHtml("#252526") : SystemColors.Control;
+            AccountForeground = Text;
+
+            ButtonsBackground = Dark ? ColorTranslator.FromHtml("#2D2D30") : SystemColors.Control;
+            ButtonsForeground = Text;
+            ButtonsBorder = Dark ? ColorTranslator.FromHtml("#3F3F46") : SystemColors.Control;
+            ButtonStyle = Dark ? FlatStyle.Flat : FlatStyle.Standard;
+
+            FormsBackground = Form;
+            FormsForeground = Text;
+            UseDarkTopBar = true;
+            ShowHeaders = true;
+
+            TextBoxesBackground = Dark ? Form : SystemColors.Control;
+            TextBoxesForeground = Text;
+            TextBoxesBorder = Dark ? ColorTranslator.FromHtml("#3F3F46") : Color.FromArgb(0x7A7A7A);
+
+            LabelBackground = TextBoxesBackground;
+            LabelForeground = Text;
+            LabelTransparent = true;
+
+            LightImages = Dark;
         }
 
         public static void LoadTheme()
@@ -318,11 +349,24 @@ namespace RBX_Alt_Manager.Forms
             SaveTheme();
         }
 
+        private void ApplyPreset(bool Dark)
+        {
+            SetPreset(Dark);
+            AccountManager.Instance.ApplyTheme();
+            SaveTheme();
+
+            if (!Dark) AccountManager.SetStatus("Light theme saved. Restart RAM so the icons match it.");
+        }
+
+        private void DarkPreset_Click(object sender, EventArgs e) => ApplyPreset(true);
+
+        private void LightPreset_Click(object sender, EventArgs e) => ApplyPreset(false);
+
         private void ToggleDarkTopBar_Click(object sender, EventArgs e)
         {
             UseDarkTopBar = !UseDarkTopBar;
             SaveTheme();
-            MessageBox.Show("This option requires RAM to be restarted.\nThis may not work on older versions of windows.\nEnabled: " + (UseDarkTopBar ? "True" : "false"), "Roblox Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            Dialogs.Show(this, "This option requires RAM to be restarted.\nThis may not work on older versions of windows.\nEnabled: " + (UseDarkTopBar ? "True" : "false"), "Roblox Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
     }
 }

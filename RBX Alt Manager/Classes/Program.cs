@@ -1,4 +1,5 @@
-﻿using log4net;
+﻿using RBX_Alt_Manager.Classes;
+using log4net;
 using Microsoft.Win32;
 using RBX_Alt_Manager.Properties;
 using System;
@@ -20,6 +21,8 @@ namespace RBX_Alt_Manager
         /// <summary>
         /// The main entry point for the application.
         /// </summary>
+
+        public const string RepoSlug = "yur1o/Roblox-Account-Manager"; // GitHub repo used for updates and docs links
 
         public static readonly ILog Logger = LogManager.GetLogger("Account Manager");
         public static bool Closed = false; // RobloxProcess.cs would cause the program to chill in the background as long roblox was also running
@@ -63,7 +66,7 @@ namespace RBX_Alt_Manager
             {
                 if (Directory.GetParent(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location)).FullName.Contains(Path.GetTempPath().Remove(Path.GetTempPath().Length - 1)))
                 {
-                    MessageBox.Show("Roblox Account Manager must be extracted in order to function correctly!", "Roblox Account Manager", MessageBoxButtons.OK);
+                    Dialogs.Show("Roblox Account Manager must be extracted in order to function correctly!", "Roblox Account Manager", MessageBoxButtons.OK);
                     Environment.Exit(Stupid);
                 }
             }
@@ -74,7 +77,7 @@ namespace RBX_Alt_Manager
                 if (new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))
                     Elevated = true;
 
-                // MessageBox.Show("Some features may not work properly if you ran the account manager as admin!", "Roblox Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Error); // I don't think this is an issue anymore
+                // Dialogs.Show("Some features may not work properly if you ran the account manager as admin!", "Roblox Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Error); // I don't think this is an issue anymore
             }
             catch { }
 
@@ -137,15 +140,13 @@ namespace RBX_Alt_Manager
             {
                 string AppConfigPath = $"{Application.ExecutablePath}.config";
                 string LogConfigPath = Path.Combine(Environment.CurrentDirectory, "log4.config");
-                string AppConfigHash = Utilities.FileSHA256(AppConfigPath);
-                string LogConfigHash = Utilities.FileSHA256(LogConfigPath);
-
-                bool AppConfigValid = File.Exists(AppConfigPath) && AppConfigHash == Resources.AppConfigHash;
-                bool Log4ConfigValid = File.Exists(LogConfigPath) && LogConfigHash == Resources.Log4ConfigHash;
+                // Compare against the embedded copies directly; a hard-coded hash went stale whenever App.config changed.
+                bool AppConfigValid = File.Exists(AppConfigPath) && System.Linq.Enumerable.SequenceEqual(File.ReadAllBytes(AppConfigPath), Resources.App);
+                bool Log4ConfigValid = File.Exists(LogConfigPath) && System.Linq.Enumerable.SequenceEqual(File.ReadAllBytes(LogConfigPath), Resources.log4);
 
                 if (!AppConfigValid || !Log4ConfigValid)
                 {
-                    Logger.Warn($"Restarting app due to config hash mismatch\n[App.config]\n\tCurrent:  {AppConfigHash}\n\tExpected: {Resources.AppConfigHash}\n[log4.config]\n\tCurrent:  {LogConfigHash}\n\tExpected: {Resources.Log4ConfigHash}");
+                    Logger.Warn($"Restarting app due to config mismatch (App.config valid: {AppConfigValid}, log4.config valid: {Log4ConfigValid})");
 
                     File.WriteAllBytes(AppConfigPath, Resources.App);
                     File.WriteAllBytes(LogConfigPath, Resources.log4);
@@ -164,7 +165,7 @@ namespace RBX_Alt_Manager
             {
                 if (ndpKey == null || ndpKey.GetValue("Release") == null || (int)ndpKey.GetValue("Release") < 461808)
                 {
-                    if (MessageBox.Show("Failed to detect .NET Framework 4.7.2, would you like to install it now?\n(Required in order to use the account manager)\nIn case this error persists, fully re-install the account manager.", "Roblox Account Manager", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                    if (Dialogs.Show("Failed to detect .NET Framework 4.7.2, would you like to install it now?\n(Required in order to use the account manager)\nIn case this error persists, fully re-install the account manager.", "Roblox Account Manager", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
                         Process.Start("https://dotnet.microsoft.com/en-us/download/dotnet-framework");
                 }
             }
@@ -198,7 +199,7 @@ namespace RBX_Alt_Manager
                 }
             }
             else
-                MessageBox.Show("Roblox Account Manager is already running!", "Roblox Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Dialogs.Show("Roblox Account Manager is already running!", "Roblox Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Error);
 #endif
         }
     }

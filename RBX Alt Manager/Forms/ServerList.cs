@@ -138,19 +138,11 @@ namespace RBX_Alt_Manager
         public static RestClient GamesClient;
         private int Page = 0;
         private List<FavoriteGame> Favorites;
-        private readonly string FavGamesFN = Path.Combine(Environment.CurrentDirectory, "FavoriteGames.json");
         public static List<ServerData> servers = new List<ServerData>();
         public static long CurrentPlaceID = 0;
         private readonly object RLLock = new object();
-        private readonly object SaveLock = new object();
 
         private bool IsBusy;
-        private readonly Dictionary<int, string> Errors = new Dictionary<int, string>
-        {
-            { 6, "Server Full" },
-            { 11, "Server no longer available" },
-            { 12, "No Access" }
-        };
         private Dictionary<FavoriteGame, GameControl> FavoriteControls = new Dictionary<FavoriteGame, GameControl>(); // NOTE: dont forget to remove from dict when a favorite is removed
 
         public bool Busy
@@ -165,24 +157,19 @@ namespace RBX_Alt_Manager
 
         private void ServerList_Load(object sender, EventArgs e)
         {
-            if (File.Exists(FavGamesFN))
+            try
             {
-                try
-                {
-                    Favorites = JsonConvert.DeserializeObject<List<FavoriteGame>>(File.ReadAllText(FavGamesFN));
+                Favorites = FavoritesStore.Load();
 
-                    FavoritesListView.SetObjects(Favorites);
+                FavoritesListView.SetObjects(Favorites);
 
-                    foreach (FavoriteGame game in Favorites)
-                        AddFavoriteControl(game);
-                }
-                catch (Exception x)
-                {
-                    MessageBox.Show("Failed to load favorite games!\n" + x);
-                }
+                foreach (FavoriteGame game in Favorites)
+                    AddFavoriteControl(game);
             }
-            else
-                Favorites = new List<FavoriteGame>();
+            catch (Exception x)
+            {
+                Dialogs.Show("Failed to load favorite games!\n" + x);
+            }
 
             foreach (PropertyInfo prop in typeof(PageGame).GetProperties()) // was 2lazy to add em all manually : |
             {
@@ -232,12 +219,13 @@ namespace RBX_Alt_Manager
 
                 while (publicInfo.nextPageCursor != null && Busy)
                 {
-                    RestRequest request = new RestRequest("v1/games/" + PlaceId + "/servers/public?sortOrder=Asc&limit=100" + (publicInfo.nextPageCursor == "_" ? "" : "&cursor=" + publicInfo.nextPageCursor), Method.Get);
-                    response = await GamesClient.ExecuteAsync(request);
+                    (ServersInfo Page, string Error) = await ServerTools.PublicServers(PlaceId, publicInfo.nextPageCursor);
 
-                    if (response.StatusCode == HttpStatusCode.OK && Busy)
+                    if (Error != null) break; // the old loop retried forever; Roblox rate limits that
+
+                    if (Page != null && Busy)
                     {
-                        publicInfo = JsonConvert.DeserializeObject<ServersInfo>(response.Content);
+                        publicInfo = Page;
 
                         List<ServerData> sservers = new List<ServerData>();
 
@@ -259,7 +247,7 @@ namespace RBX_Alt_Manager
                     while (vipInfo.nextPageCursor != null)
                     {
                         RestRequest request = AccountManager.SelectedAccount.MakeRequest("v1/games/" + PlaceId + "/servers/VIP?sortOrder=Asc&limit=25" + (vipInfo.nextPageCursor == "_" ? "" : "&cursor=" + vipInfo.nextPageCursor), Method.Get).AddHeader("Accept", "application/json");
-                        response = GamesClient.Execute(request);
+                        response = AccountManager.SelectedAccount.Execute(GamesClient, request);
 
                         if (response.StatusCode == HttpStatusCode.OK)
                         {
@@ -292,7 +280,7 @@ namespace RBX_Alt_Manager
                 string res = AccountManager.SelectedAccount.SetServer(Convert.ToInt64(OtherPlaceId.Text), ServerListView.SelectedItem.Text, out bool Success);
 
                 if (!Success)
-                    MessageBox.Show(res);
+                    Dialogs.Show(res);
                 else
                     Console.Beep();
             }
@@ -301,31 +289,29 @@ namespace RBX_Alt_Manager
                 string res = await AccountManager.SelectedAccount.JoinServer(Convert.ToInt64(AccountManager.Instance.PlaceID.Text), ServerListView.SelectedItem.Text, false, false);
 
                 if (!res.Contains("Success"))
-                    MessageBox.Show(res);
+                    Dialogs.Show(res);
             }
         }
 
-        private void SearchPlayer_Click(object sender, EventArgs e)
+        private async void SearchPlayer_Click(object sender, EventArgs e)
         {
             if (Busy)
             {
-                MessageBox.Show("Server List is currently busy", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Dialogs.Show("Server List is currently busy", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
 
             if (!AccountManager.GetUserID(Username.Text, out long UserID, out _))
             {
-                MessageBox.Show($"Failed to get UserID of {Username.Text}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Dialogs.Show($"Failed to get UserID of {Username.Text}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
 
-            RestRequest avrequest = new RestRequest($"v1/users/avatar-headshot?size=48x48&format=png&userIds={UserID}", Method.Get);
+            (string AvatarUrl, string AvatarError) = await ServerTools.Headshot(UserID);
 
-            RestResponse avresponse = ThumbClient.Execute(avrequest);
-
-            if (avresponse.StatusCode != HttpStatusCode.OK)
+            if (AvatarUrl == null)
             {
-                MessageBox.Show($"Failed to get AvatarUrl of {Username.Text}\n\n{avresponse.StatusCode}: {avresponse.Content}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Dialogs.Show($"Failed to get AvatarUrl of {Username.Text}\n\n{AvatarError}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
 
@@ -333,12 +319,6 @@ namespace RBX_Alt_Manager
 
             if (OtherPlaceId.Text.Length > 3 && Int64.TryParse(OtherPlaceId.Text, out long OPI))
                 PlaceId = OPI;
-
-            AvatarRoot avatarData = JsonConvert.DeserializeObject<AvatarRoot>(avresponse.Content);
-
-            if (avatarData == null || avatarData.data.Count == 0) return;
-
-            Avatar avatar = avatarData.data[0];
 
             ServersInfo publicInfo = new ServersInfo();
             ServersInfo vipInfo = new ServersInfo();
@@ -349,27 +329,19 @@ namespace RBX_Alt_Manager
 
                 while (!string.IsNullOrEmpty(publicInfo.nextPageCursor) && Busy)
                 {
-                    RestRequest request = new RestRequest("v1/games/" + PlaceId + "/servers/public?limit=100" + (publicInfo.nextPageCursor == "_" ? "" : "&cursor=" + publicInfo.nextPageCursor), Method.Get);
+                    (ServersInfo Page, string Error) = await ServerTools.PublicServers(PlaceId, publicInfo.nextPageCursor, false);
 
-                    RestResponse response = await GamesClient.ExecuteAsync(request);
+                    if (Error != null) break;
 
-                    if (response.StatusCode == HttpStatusCode.OK && Busy)
+                    if (Page != null && Busy)
                     {
-                        publicInfo = JsonConvert.DeserializeObject<ServersInfo>(response.Content);
+                        publicInfo = Page;
 
                         foreach (ServerData server in publicInfo.data)
                         {
                             if (!Busy) break;
 
-                            RestRequest batchRequest = new RestRequest("v1/batch", Method.Post);
-
-                            batchRequest.AddJsonBody(server.playerTokens.ConvertAll(s => new TokenRequest(s)));
-
-                            RestResponse batchResponse = await ThumbClient.ExecuteAsync(batchRequest);
-
-                            TokenAvatarRoot avatars = JsonConvert.DeserializeObject<TokenAvatarRoot>(batchResponse.Content);
-
-                            if (avatars.data.Exists(x => x.imageUrl == avatar.imageUrl))
+                            if (await ServerTools.ServerHasAvatar(server, AvatarUrl))
                             {
                                 Busy = false;
                                 ServerListView.ClearObjects();
@@ -399,12 +371,7 @@ namespace RBX_Alt_Manager
             GameListPanel.Controls.Clear();
 
             bool NoTerm = string.IsNullOrEmpty(Term.Text);
-            RestResponse Response = null;
-
-            if (NoTerm)
-                Response = await GamesClient.ExecuteAsync(new RestRequest(string.Format("v1/games/list?model.startRows={0}&model.maxRows=50", Page * 50), Method.Get));
-            else
-                Response = await AccountManager.MainClient.ExecuteAsync(new RestRequest($"games/list-json?keyword={Term.Text}&startRows={Page * 40}&maxRows=40", Method.Get));
+            RestResponse Response = await ServerTools.SearchGamesRaw(Term.Text, Page);
 
             lock (RLLock)
             {
@@ -424,15 +391,7 @@ namespace RBX_Alt_Manager
 
                     foreach (PageGame game in gamesList)
                     {
-                        int LikeRatio = 0;
-
-                        if (game.TotalUpVotes > 0)
-                        {
-                            double totalVotes = game.TotalUpVotes + game.TotalDownVotes;
-                            LikeRatio = (int)((decimal)(game.TotalUpVotes / totalVotes) * 100);
-                        }
-
-                        game.LikeRatio = LikeRatio;
+                        game.LikeRatio = ServerTools.LikeRatio(game.TotalUpVotes, game.TotalDownVotes);
 
                         GamesListView.AddObject(game);
 
@@ -472,25 +431,14 @@ namespace RBX_Alt_Manager
             }
         }
 
-        private void SaveFavorites()
-        {
-            Logger.Info($"Removing {Favorites.Where(x => x.Details == null).Count()} favorite games because they have no GameDetails available!");
-
-            if (Favorites.Count == 0) return;
-
-            Favorites.RemoveAll(f => f.Details == null); // Past favorite games' GameDetails are cached anyways so no need to worry about this
-
-            lock (SaveLock)
-                File.WriteAllText(FavGamesFN, JsonConvert.SerializeObject(Favorites));
-        }
+        private void SaveFavorites() => FavoritesStore.Save();
 
         public void AddFavoriteToList(FavoriteGame game)
         {
             this.InvokeIfRequired(() =>
             {
-                if (string.IsNullOrEmpty(game.PrivateServer) && Favorites.Find(x => x.Details?.placeId == game.Details?.placeId) != null) return;
+                if (!FavoritesStore.Add(game)) return;
 
-                Favorites.Add(game);
                 FavoritesListView.AddObject(game);
 
                 AddFavoriteControl(game);
@@ -524,7 +472,7 @@ namespace RBX_Alt_Manager
                 string res = await AccountManager.SelectedAccount.JoinServer(game.PlaceID);
 
                 if (!res.Contains("Success"))
-                    MessageBox.Show(res);
+                    Dialogs.Show(res);
             }
         }
 
@@ -548,7 +496,7 @@ namespace RBX_Alt_Manager
                     res = await AccountManager.SelectedAccount.JoinServer(game.Details.placeId, game.PrivateServer);
 
                 if (res != "Success")
-                    MessageBox.Show(res);
+                    Dialogs.Show(res);
             }
         }
 
@@ -573,7 +521,7 @@ namespace RBX_Alt_Manager
         {
             if (((ToolStripMenuItem)sender).GetSource()?.Parent is GameControl gc && (gc?.Favorite ?? FavoritesListView?.SelectedObject) is FavoriteGame game)
             {
-                DialogResult res = MessageBox.Show("Are you sure?", "Remove Favorite", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                DialogResult res = Dialogs.Show("Are you sure?", "Remove Favorite", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
 
                 if (res == DialogResult.Yes)
                 {
@@ -592,28 +540,12 @@ namespace RBX_Alt_Manager
 
         private async void Favorite_Click(object sender, EventArgs e)
         {
-            string PlaceId = AccountManager.CurrentPlaceId;
+            (FavoriteGame Game, string Error) = await ServerTools.NewFavorite(AccountManager.CurrentPlaceId, AccountManager.CurrentJobId, SaveFavorites);
 
-            if (!string.IsNullOrEmpty(AccountManager.CurrentJobId) && AccountManager.CurrentJobId.Contains("privateServerLinkCode") && Regex.IsMatch(AccountManager.CurrentJobId, @"\/games\/(\d+)\/"))
-                PlaceId = Regex.Match(AccountManager.CurrentJobId, @"\/games\/(\d+)\/").Groups[1].Value;
-
-            RestRequest request = new RestRequest($"v2/assets/{PlaceId}/details", Method.Get);
-            request.AddHeader("Accept", "application/json");
-            RestResponse response = await AccountManager.EconClient.ExecuteAsync(request);
-
-            Logger.Info($"MarketResponse for {PlaceId}: [{response.StatusCode}] {response.Content}");
-
-            if (response.IsSuccessful && response.StatusCode == HttpStatusCode.OK)
-            {
-                ProductInfo placeInfo = JsonConvert.DeserializeObject<ProductInfo>(response.Content);
-
-                if (!string.IsNullOrEmpty(AccountManager.CurrentJobId) && AccountManager.CurrentJobId.Contains("privateServerLinkCode"))
-                    AddFavoriteToList(new FavoriteGame($"{placeInfo.Name} (VIP)", Convert.ToInt64(AccountManager.CurrentPlaceId), AccountManager.CurrentJobId, SaveFavorites));
-                else
-                    AddFavoriteToList(new FavoriteGame(placeInfo.Name, Convert.ToInt64(AccountManager.CurrentPlaceId), SaveFavorites));
-            }
+            if (Game != null)
+                AddFavoriteToList(Game);
             else
-                MessageBox.Show($"[{response.StatusCode} {response.StatusDescription}]\n{response.Content}", $"Can't add {PlaceId} to favorites!", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Dialogs.Show(Error, "Can't add to favorites!", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
 
         private void copyPlaceIDToolStripMenuItem_Click(object sender, EventArgs e)
@@ -647,117 +579,17 @@ namespace RBX_Alt_Manager
 
             ServerListView.RefreshObjects(Servers);
 
+            long MainPlace = long.TryParse(AccountManager.Instance.PlaceID.Text, out long P) ? P : 0;
+
             Task.Run(async () =>
             {
-                var WC = new WebClient();
-                var RNG = new Random();
-                var pinger = new Ping();
-                int t = 0;
-                bool IsUniversePlace = false;
-
-                // Assume the PlaceId in the main window is the universe's lobby place id
-                if (long.TryParse(AccountManager.Instance.PlaceID.Text, out long PlaceId))
-                    IsUniversePlace = PlaceId != CurrentPlaceID;
-
-                if (IsUniversePlace) await AccountManager.GameJoinClient.ExecuteAsync(acc.MakeRequest("v1/join-game", Method.Post).AddHeader("Content-Type", "application/json").AddJsonBody(new { placeId = PlaceId }));
-
-                foreach (ServerData server in Servers)
+                using (RegionLoader Loader = new RegionLoader(acc, CurrentPlaceID, MainPlace))
                 {
-                pingServer:
-                    if (t > 4)
-                    {
-                        if (!server.regionLoaded)
-                            server.region = "Failed";
+                    await Loader.Prepare();
 
-                        ServerListView.InvokeIfRequired(() => ServerListView.RefreshObject(server));
-
-                        t = 0;
-
-                        continue;
-                    }
-
-                    t++;
-
-                    if (server.regionLoaded && !string.IsNullOrEmpty(server.ip))
-                    {
-                        PingReply reply = await pinger.SendPingAsync(server.ip, 400);
-
-                        if (reply.Status == IPStatus.Success)
-                        {
-                            t = 0;
-
-                            server.ping = Convert.ToInt32(reply.RoundtripTime);
-                            ServerListView.InvokeIfRequired(() => ServerListView.RefreshObject(server));
-                        }
-                        else
-                            goto pingServer;
-
-                        continue;
-                    }
-
-                    RestRequest request = new RestRequest("v1/join-game-instance", Method.Post);
-                    request.AddCookie(".ROBLOSECURITY", acc.SecurityToken, "/", ".roblox.com");
-                    request.AddHeader("Content-Type", "application/json");
-
-                    if (IsUniversePlace)
-                        request.AddJsonBody(new { gameId = server.id, placeId = CurrentPlaceID, isTeleport = true });
-                    else
-                        request.AddJsonBody(new { gameId = server.id, placeId = CurrentPlaceID });
-
-                    RestResponse response = await AccountManager.GameJoinClient.ExecuteAsync(request);
-
-                    if (response.StatusCode == HttpStatusCode.OK)
-                    {
-                        JObject JS = JObject.Parse(response.Content);
-                        string IP = JS?["joinScript"]?.Value<JObject>()?["MachineAddress"]?.Value<string>() ?? string.Empty;
-
-                        if (string.IsNullOrEmpty(IP))
-                        {
-                            if (!Errors.TryGetValue(JS?["status"]?.Value<int>() ?? 0, out string ErrorMessage))
-                                ErrorMessage = JS?["status"]?.Value<string>() ?? "?";
-
-                            server.region = $"{JS?["message"]?.Value<string>() ?? "Error:"} {ErrorMessage}";
-                            ServerListView.InvokeIfRequired(() => ServerListView.RefreshObject(server));
-
-                            continue;
-                        }
-
-                        int N2 = RNG.Next(32, 50);
-                        WC.Headers["User-Agent"] = $"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.{N2} (KHTML, like Gecko) Chrome/{string.Format("{0}.{1}.{2}.{3}", RNG.Next(93, 110), 0, RNG.Next(4950, 5162), RNG.Next(80, 212))} Safari/537.{N2}";
-
-                        string IpJSON = await WC.DownloadStringTaskAsync(AccountManager.General.Get<string>("IPApiLink").Replace("<ip>", IP));
-                        JObject IPJS = JObject.Parse(IpJSON);
-                        string Format = AccountManager.General.Get<string>("ServerRegionFormat");
-
-                        Logger.Info($"IP API Response: {IPJS}");
-
-                        IPJS.Add("address", IP);
-                        IPJS.Add("port", JS?["joinScript"]?.Value<JObject>()?["ServerPort"]?.Value<string>() ?? string.Empty);
-
-                        if (string.IsNullOrEmpty(Format)) Format = "<city>, <region_code>";
-
-                        string Region = Format;
-
-                        foreach (Match m in Regex.Matches(Format, @"<(\w+)>"))
-                            Region = Region.Replace(m.Value, IPJS?[m.Groups[1].Value]?.Value<string>() ?? "?");
-
-                        server.ip = IP;
-                        server.region = Region;
-                        server.regionLoaded = true;
-
-                        ServerListView.InvokeIfRequired(() => ServerListView.RefreshObject(server));
-
-                        goto pingServer;
-                    }
-                    else
-                        server.region = $"{response.StatusCode}";
-
-                    ServerListView.InvokeIfRequired(() => ServerListView.RefreshObject(server));
-
-                    t = 0;
+                    foreach (ServerData server in Servers)
+                        await Loader.Load(server, default, s => ServerListView.InvokeIfRequired(() => ServerListView.RefreshObject(s)));
                 }
-
-                pinger.Dispose();
             });
         }
 
@@ -778,55 +610,27 @@ namespace RBX_Alt_Manager
 
             if (acc == null) return;
 
-            RestRequest DetailsReq = acc.MakeRequest($"v1/games/multiget-place-details?placeIds={PlaceIDUniTB.Text}");
-
-            RestResponse DetailsResp = GamesClient.Execute(DetailsReq);
-
-            if (DetailsResp.IsSuccessful)
-            {
-                var Details = JArray.Parse(DetailsResp.Content);
-
-                if (Details.HasValues)
-                    UniverseIDTB.Text = Details[0]?["universeId"]?.Value<string>() ?? UniverseIDTB.Text;
-            }
+            if (long.TryParse(PlaceIDUniTB.Text, out long Place))
+                UniverseIDTB.Text = ServerTools.UniverseIdOf(acc, Place) ?? UniverseIDTB.Text;
         }
 
-        private void ViewUniverse_Click(object sender, EventArgs e)
+        private async void ViewUniverse_Click(object sender, EventArgs e)
         {
             UniverseGamesPanel.SuspendLayout();
             UniverseGamesPanel.Controls.Clear();
 
-            GetUniversePlaces(UniverseIDTB.Text, (UniverseData) =>
+            (List<(long Id, string Name)> Places, string Error) = await ServerTools.UniversePlaces(UniverseIDTB.Text);
+
+            foreach ((long Id, string Name) in Places ?? new List<(long, string)>())
             {
-                foreach (var Place in UniverseData["data"])
-                {
-                    GameControl RControl = new GameControl(new Game(Place["id"].Value<long>(), Place["name"].Value<string>()));
+                GameControl RControl = new GameControl(new Game(Id, Name));
 
-                    RControl.Selected += (s, args) => AccountManager.Instance.PlaceID.Text = $"{args.Game.Details.placeId}";
+                RControl.Selected += (s, args) => AccountManager.Instance.PlaceID.Text = $"{args.Game.Details.placeId}";
 
-                    UniverseGamesPanel.Controls.Add(RControl);
-                }
-
-                UniverseGamesPanel.ResumeLayout();
-            });
-        }
-
-        private async Task GetUniversePlaces(string UniverseId, Action<JObject> Callback, string Cursor = "")
-        {
-            RestRequest DetailsReq = new RestRequest($"v1/universes/{UniverseIDTB.Text}/places?sortOrder=Asc&limit=100&cursor={Cursor}");
-
-            RestResponse DetailsResp = await DevelopClient.ExecuteAsync(DetailsReq);
-
-            if (DetailsResp.IsSuccessful)
-            {
-                var Details = JObject.Parse(DetailsResp.Content);
-
-                if (Details.ContainsKey("data"))
-                    Callback(Details);
-
-                if (Details.ContainsKey("nextPageCursor") && !string.IsNullOrEmpty(Details["nextPageCursor"].Value<string>()))
-                    GetUniversePlaces(UniverseId, Callback, Details["nextPageCursor"].Value<string>());
+                UniverseGamesPanel.Controls.Add(RControl);
             }
+
+            UniverseGamesPanel.ResumeLayout();
         }
 
         private void ListViewCB_CheckedChanged(object sender, EventArgs e)
@@ -923,18 +727,10 @@ namespace RBX_Alt_Manager
             OutfitsPanel.SuspendLayout();
             OutfitsPanel.Controls.Clear();
 
-            RestRequest OutfitsRequest = new RestRequest($"v1/users/{UserId}/outfits?page=1&itemsPerPage=50"); // hoping the outfit limit is 50 so i dont have to go through multiple pages in the future
+            (List<(long Id, string Name)> Outfits, string Error) = await ServerTools.Outfits(UserId);
 
-            RestResponse DetailsResp = await AccountManager.AvatarClient.ExecuteAsync(OutfitsRequest);
-
-            if (DetailsResp.IsSuccessful)
-            {
-                var Details = JObject.Parse(DetailsResp.Content);
-
-                if (Details.ContainsKey("data"))
-                    foreach (var Outfit in Details["data"])
-                        OutfitsPanel.Controls.Add(new AvatarControl(Outfit["name"].Value<string>(), Outfit["id"].Value<long>()));
-            }
+            foreach ((long Id, string Name) in Outfits ?? new List<(long, string)>())
+                OutfitsPanel.Controls.Add(new AvatarControl(Name, Id));
 
             OutfitsPanel.ResumeLayout();
         }
@@ -1013,6 +809,57 @@ namespace RBX_Alt_Manager
                 OpenLogsButton.BringToFront();
         }
 
-        private void OpenLogsButton_Click(object sender, EventArgs e) => Process.Start("explorer.exe", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Roblox", "logs"));
+        private void OpenLogsButton_Click(object sender, EventArgs e) => OpenRobloxLogs();
+
+        public static void OpenRobloxLogs() => Process.Start("explorer.exe", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Roblox", "logs"));
+
+        #region Watcher tab, for the modern UI
+
+        // The modern page drives the Watcher through these two methods, which read and set the very controls the classic tab uses,
+        // so every handler (settings file, timers, RobloxWatcher fields) runs exactly as for a click.
+        public object WatcherState() => new
+        {
+            enabled = RobloxScannerCB.Checked,
+            exitOnBeta = ExitIfBetaDetectedCB.Checked,
+            exitIfNoConnection = ExitIfNoConnectionCB.Checked,
+            timeout = (int)TimeoutNum.Value,
+            saveWindowPositions = SaveWindowPositionsCB.Checked,
+            verifyDataModel = VerifyDataModelCB.Checked,
+            ignoreExisting = IgnoreExistingProcesses.Checked,
+            closeWindowTitle = CloseRbxWindowTitleCB.Checked,
+            windowTitle = RbxWindowNameTB.Text,
+            closeMemory = RbxMemoryCB.Checked,
+            memoryLow = (int)RbxMemoryLTNum.Value,
+            scanInterval = (int)ScanIntervalN.Value,
+            readInterval = (int)ReadIntervalN.Value
+        };
+
+        // Value is a bool, an int or a string, already checked by the caller; numbers are clamped to the same limits the classic boxes have.
+        public bool SetWatcherOption(string Key, object Value)
+        {
+            decimal Num(NumericUpDown N) => Utilities.Clamp(Convert.ToDecimal(Value), N.Minimum, N.Maximum);
+
+            switch (Key)
+            {
+                case "enabled": RobloxScannerCB.Checked = (bool)Value; break;
+                case "exitOnBeta": ExitIfBetaDetectedCB.Checked = (bool)Value; break;
+                case "exitIfNoConnection": ExitIfNoConnectionCB.Checked = (bool)Value; break;
+                case "timeout": TimeoutNum.Value = Num(TimeoutNum); break;
+                case "saveWindowPositions": SaveWindowPositionsCB.Checked = (bool)Value; break;
+                case "verifyDataModel": VerifyDataModelCB.Checked = (bool)Value; break;
+                case "ignoreExisting": IgnoreExistingProcesses.Checked = (bool)Value; break;
+                case "closeWindowTitle": CloseRbxWindowTitleCB.Checked = (bool)Value; break;
+                case "windowTitle": RbxWindowNameTB.Text = (string)Value; break;
+                case "closeMemory": RbxMemoryCB.Checked = (bool)Value; break;
+                case "memoryLow": RbxMemoryLTNum.Value = Num(RbxMemoryLTNum); break;
+                case "scanInterval": ScanIntervalN.Value = Num(ScanIntervalN); break;
+                case "readInterval": ReadIntervalN.Value = Num(ReadIntervalN); break;
+                default: return false;
+            }
+
+            return true;
+        }
+
+        #endregion
     }
 }
