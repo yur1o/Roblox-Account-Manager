@@ -129,6 +129,16 @@ input:focus-visible, textarea:focus-visible { outline-offset: 0; border-color: v
 .wc:focus-visible { outline-offset: -3px; }
 .wc-close:hover { background: #C42B1C; color: #FFFFFF; }
 
+/* ---------- unlock screen ---------- */
+.lock { box-sizing: border-box; height: calc(100vh - var(--tb)); padding: 12px; display: flex; }
+.lockcard { flex: 1; padding: 24px; border-radius: 16px; border: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; justify-content: center; gap: 16px; transition: opacity .18s ease, transform .18s ease; }
+.lock.leaving .lockcard { opacity: 0; transform: scale(.96); }
+.lock-brand { display: flex; align-items: center; gap: 12px; }
+.lock-bar { width: 4px; height: 34px; border-radius: 2px; background: var(--accent); flex: 0 0 auto; }
+.lockcard .dsub { margin: 0; font-size: 14px; color: var(--muted); }
+html.locked, html.locked body { box-sizing: border-box; height: 100%; min-height: 0; overflow: hidden; } /* removed on unlock: the main UI scrolls */
+body.locked .app, body.locked .tb-side, body.locked #win-max { display: none; }
+
 /* ---------- layout ---------- */
 .app { min-height: calc(100vh - var(--tb)); display: flex; flex-wrap: wrap; }
 

@@ -42,12 +42,36 @@ namespace RBX_Alt_Manager.Forms
         // The page has loaded and is talking to the bridge: in-page dialogs (Dialogs.cs) can be shown.
         public bool PageReady => Ready && !IsDisposed && Bridge != null && Bridge.PageSeen;
 
-        public ModernShell()
+        private static readonly Size NormalSize = new Size(1360, 840), NormalMin = new Size(1000, 640), CompactSize = new Size(420, 520);
+
+        // True while the unlock screen is up: a small fixed-size window that cannot be maximized or resized. Nothing about it is saved (the main window has no saved bounds).
+        private bool Compact;
+
+        // The unlock window is sized in logical pixels scaled by the screen's DPI; the page then lays out at 420 x 520 CSS px.
+        private static float ScreenScale()
         {
+            using (Graphics G = Graphics.FromHwnd(IntPtr.Zero)) return G.DpiX / 96f;
+        }
+
+        public ModernShell(bool Compact = false)
+        {
+            this.Compact = Compact;
             Text = "Roblox Account Manager";
             StartPosition = FormStartPosition.CenterScreen;
-            Size = new Size(1360, 840);
-            MinimumSize = new Size(1000, 640);
+
+            if (Compact)
+            {
+                float K = ScreenScale();
+
+                Size = MinimumSize = MaximumSize = new Size((int)(CompactSize.Width * K), (int)(CompactSize.Height * K));
+                MaximizeBox = false;
+            }
+            else
+            {
+                Size = NormalSize;
+                MinimumSize = NormalMin;
+            }
+
             BackColor = Color.FromArgb(10, 12, 16);
             Icon = AccountManager.Instance?.Icon ?? Icon;
 
@@ -81,7 +105,23 @@ namespace RBX_Alt_Manager.Forms
         // Window buttons of the page's title bar (ModernBridge validates the command).
         public void Minimize() => WindowState = FormWindowState.Minimized;
 
-        public void ToggleMaximize() => WindowState = Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
+        public void ToggleMaximize() { if (!Compact) WindowState = Maximized ? FormWindowState.Normal : FormWindowState.Maximized; }
+
+        // After the unlock: grow into the normal main window, centred on the screen it is on, and allow resizing and maximizing again.
+        public void Expand()
+        {
+            if (!Compact) return;
+
+            Compact = false;
+            MaximumSize = Size.Empty;
+            MinimumSize = NormalMin;
+            MaximizeBox = true;
+
+            Rectangle Work = Screen.FromControl(this).WorkingArea;
+            Size Target = new Size(Math.Min(NormalSize.Width, Work.Width), Math.Min(NormalSize.Height, Work.Height));
+
+            Bounds = new Rectangle(Work.Left + (Work.Width - Target.Width) / 2, Work.Top + (Work.Height - Target.Height) / 2, Target.Width, Target.Height); // one move, no animation
+        }
 
         // ---- frameless window ----
 
@@ -155,7 +195,7 @@ namespace RBX_Alt_Manager.Forms
             base.WndProc(ref m);
 
             // The sizing edges: the whole client area is the page, so the resize zones are worked out here.
-            if (m.Msg == WM_NCHITTEST && m.Result == (IntPtr)HTCLIENT && WindowState == FormWindowState.Normal)
+            if (m.Msg == WM_NCHITTEST && m.Result == (IntPtr)HTCLIENT && WindowState == FormWindowState.Normal && !Compact)
             {
                 long L = m.LParam.ToInt64();
                 int X = (short)(L & 0xFFFF) - Left, Y = (short)((L >> 16) & 0xFFFF) - Top;

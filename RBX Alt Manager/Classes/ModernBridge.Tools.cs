@@ -112,6 +112,7 @@ namespace RBX_Alt_Manager.Classes
                 // -- window --
                 case "winMinimize": Shell.Minimize(); return new { };
                 case "winToggleMax": Shell.ToggleMaximize(); return new { maximized = Shell.Maximized };
+                case "winExpand": Shell.Expand(); return new { maximized = Shell.Maximized };
                 case "winState": return new { maximized = Shell.Maximized };
                 case "winClose": Shell.BeginInvoke((Action)Shell.Close); return new { }; // same path as the old close button: FormClosing hands over to AccountManager
 

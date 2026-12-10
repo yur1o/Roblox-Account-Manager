@@ -2070,6 +2070,36 @@
 
   if (!wv) { toast('Open this page inside Roblox Account Manager.', true); return; }
 
+  // Password-locked data: the app sends nothing but the look until the password is accepted. The password only goes page -> app and the field is cleared after every try.
+  function showLock(look) {
+    var pw = $('#lock-pw'), err = $('#lock-err'), go = $('#lock-go'), busy = false;
+    document.documentElement.dataset.theme = look.theme; document.documentElement.dataset.accent = look.accent;
+    document.body.classList.add('locked'); document.documentElement.classList.add('locked');
+    $('#lock').hidden = false;
+    pw.focus();
+    $('#lock-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (busy) return;
+      if (!pw.value) { err.textContent = 'Enter your password.'; pw.focus(); return; }
+      busy = true; go.disabled = true; err.textContent = '';
+      var secret = pw.value; pw.value = '';
+      call('unlock', { password: secret }).then(function () {
+        $('#lock').classList.add('leaving'); // short fade, then the window grows (once, no animation) and the main UI appears
+        return new Promise(function (r) { setTimeout(r, 180); }).then(function () { return call('winExpand'); }).catch(function () {}).then(function () {
+          $('#lock').hidden = true; document.body.classList.remove('locked'); document.documentElement.classList.remove('locked');
+          boot();
+        });
+      }).catch(function (x) {
+        err.textContent = x && x.message ? x.message : 'Wrong password';
+        busy = false; go.disabled = false; pw.focus();
+      });
+      secret = null;
+    });
+  }
+
+  call('lockState').then(function (r) { if (r.locked) showLock(r); else boot(); }).catch(fail);
+
+  function boot() {
   renderTabs();
   call('launchState').then(function (r) { S.run = r; renderRun(); }).catch(function () {});
   loadProfiles();
@@ -2084,4 +2114,5 @@
   }).catch(fail);
 
   setInterval(function () { if (S.view === 'accounts' && !dialogOpen() && !typing(document.activeElement)) renderAccounts(); }, 60000); // keeps "2 min ago" honest
+  }
 })();

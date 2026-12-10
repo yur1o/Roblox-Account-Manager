@@ -333,6 +333,27 @@ namespace RBX_Alt_Manager
 
         private static ReadOnlyMemory<byte> PasswordHash; // Store the hash after the data is successfully decrypted so we can encrypt again.
 
+        private void ShowClassicUnlock()
+        {
+            EncryptionSelectionPanel.Visible = false;
+            PasswordSelectionPanel.Visible = false;
+            PasswordLayoutPanel.Visible = true;
+            PasswordPanel.Visible = true;
+            PasswordPanel.BringToFront();
+            PasswordTextBox.Focus();
+        }
+
+        // The hash the unlock paths (classic panel and modern screen) decrypt with; throws when the password is too short to be one.
+        private byte[] PasswordToHash(string Password)
+        {
+            byte[] Hash = CryptoHash.Hash(Password);
+
+            if (Password.Length < 4)
+                Error("Invalid password, your password must contain 4 or more characters");
+
+            return Hash;
+        }
+
         private void LoadAccounts(byte[] Hash = null)
         {
             bool EnteredPassword = false;
@@ -347,12 +368,8 @@ namespace RBX_Alt_Manager
                 {
                     if (Hash == null)
                     {
-                        EncryptionSelectionPanel.Visible = false;
-                        PasswordSelectionPanel.Visible = false;
-                        PasswordLayoutPanel.Visible = true;
-                        PasswordPanel.Visible = true;
-                        PasswordPanel.BringToFront();
-                        PasswordTextBox.Focus();
+                        if (ModernWanted) ModernLocked = true; // the modern window shows its own unlock screen (see AccountManager.Modern.cs)
+                        else ShowClassicUnlock();
 
                         return;
                     }
@@ -515,10 +532,7 @@ namespace RBX_Alt_Manager
         {
             try
             {
-                byte[] Hash = CryptoHash.Hash(PasswordTextBox.Text);
-
-                if (PasswordTextBox.Text.Length < 4)
-                    Error("Invalid password, your password must contain 4 or more characters");
+                byte[] Hash = PasswordToHash(PasswordTextBox.Text);
 
                 if (IsResettingPassword)
                 {
@@ -1391,6 +1405,12 @@ namespace RBX_Alt_Manager
         {
             StartModern();
 
+            if (!ModernLocked) RunStartupTasks(); // behind the modern unlock screen they wait for the unlock
+        }
+
+        // What starts once the window is up (and, with a password, unlocked): Multi Roblox, Account Control, the runtime and cookie-refresh checks.
+        private void RunStartupTasks()
+        {
             if (!UpdateMultiRoblox() && !General.Get<bool>("HideRbxAlert"))
                 Dialogs.Show("Roblox is currently running. Multi Roblox will activate by itself once Roblox is closed.", "Roblox Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
 

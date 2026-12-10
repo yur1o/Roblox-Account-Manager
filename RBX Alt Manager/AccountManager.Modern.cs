@@ -25,6 +25,13 @@ namespace RBX_Alt_Manager
         private bool ModernStarting;
         private bool ClassicParked; // the classic window is parked off-screen until we know whether the HTML window works
 
+        // The data is password-locked and the modern window's own unlock screen is up (the classic panel is not shown). While true the bridge
+        // refuses everything but unlocking and the window buttons, and sends the page nothing, so no account data reaches it.
+        public bool ModernLocked { get; private set; }
+
+        private int UnlockFailures;
+        private DateTime NextUnlockAt;
+
         public static event Action AccountsChanged;
         public static event Action<string> StatusChanged;
 
@@ -83,8 +90,8 @@ namespace RBX_Alt_Manager
 
             if (!ModernWanted) return;
 
-            if (PasswordPanel.Visible) ShowClassic(); // the unlock screen lives in the classic window; the modern one opens once it is unlocked
-            else _ = EnterModernAsync();
+            if (PasswordPanel.Visible) ShowClassic(); // the classic unlock panel; the modern window opens once it is unlocked
+            else _ = EnterModernAsync(); // also when locked: the modern window then shows its own unlock screen
         }
 
         private void OnPasswordPanelChanged()
@@ -112,7 +119,7 @@ namespace RBX_Alt_Manager
                 {
                     if (ModernShell.RuntimeVersion() == null) { FallBackToClassic("WebView2 runtime not found"); return; }
 
-                    Shell = new ModernShell();
+                    Shell = new ModernShell(ModernLocked);
                     Shell.Show();
 
                     if (!await Shell.InitializeAsync())
@@ -131,6 +138,8 @@ namespace RBX_Alt_Manager
 
                 ClassicParked = false;
                 Hide(); // stays the main form, just not visible
+
+                if (ModernLocked) _ = WatchUnlockPageAsync();
             }
             finally { ModernStarting = false; }
         }
@@ -141,8 +150,74 @@ namespace RBX_Alt_Manager
 
             ModernWanted = false; // for this run only, the setting stays as the user left it
 
+            bool WasLocked = ModernLocked;
+
+            ModernLocked = false;
+
+            if (WasLocked) ShowClassicUnlock(); // never lock the user out: the classic panel takes over
+
             ShowClassic();
             SetStatus(WebViewMissingMessage);
+
+            if (WasLocked) RunStartupTasks(); // the classic flow runs these while its panel is up
+        }
+
+        // Locked and the page never came up (or died): drop the modern window and use the classic panel.
+        private async Task WatchUnlockPageAsync()
+        {
+            DateTime LastSeen = DateTime.UtcNow;
+
+            while (ModernLocked)
+            {
+                await Task.Delay(1000);
+
+                if (!ModernLocked) return;
+
+                if (Shell != null && Shell.PageReady) { LastSeen = DateTime.UtcNow; continue; }
+
+                if ((DateTime.UtcNow - LastSeen).TotalSeconds < 15) continue;
+
+                Shell?.Quit();
+                Shell = null;
+                ClassicParked = true; // so ShowClassic puts the window back on screen
+                FallBackToClassic("the unlock page did not load");
+
+                return;
+            }
+        }
+
+        // The modern unlock screen's attempt. Same hash, length rule and LoadAccounts(Hash) as the classic Unlock button. Returns an error text, or null once unlocked.
+        // The password is only read here: never logged, stored or sent back. After a failure the answer is held back (0.5 s, 1 s, 2 s, 4 s, then 5 s) and tries in
+        // that window are refused; the count lives in memory only.
+        public async Task<string> UnlockFromModernAsync(string Password)
+        {
+            if (!ModernLocked) return "Already unlocked.";
+
+            if (DateTime.UtcNow < NextUnlockAt) return "Wait a moment before trying again.";
+
+            try
+            {
+                LoadAccounts(PasswordToHash(Password));
+            }
+            catch (Exception x)
+            {
+                Program.Logger.Warn($"Modern unlock failed ({x.GetType().Name})"); // never the message or the password
+
+                int Delay = Math.Min(5000, 500 << Math.Min(UnlockFailures++, 4));
+
+                NextUnlockAt = DateTime.UtcNow.AddMilliseconds(Delay);
+
+                await Task.Delay(Delay);
+
+                return "Wrong password";
+            }
+
+            UnlockFailures = 0;
+            ModernLocked = false;
+
+            BeginInvoke((Action)RunStartupTasks); // after the page has its answer, so any dialog they open appears over the normal UI
+
+            return null;
         }
 
         private void ShowClassic()
@@ -211,7 +286,7 @@ namespace RBX_Alt_Manager
         // Returns a message for the user, or null once the change is saved. Passwords are only read here and never returned or logged.
         public string ChangeEncryption(string Mode, string Current, string Password, string Confirm)
         {
-            if (PasswordPanel.Visible) return "Unlock your accounts first.";
+            if (PasswordPanel.Visible || ModernLocked) return "Unlock your accounts first.";
 
             ReadOnlyMemory<byte> Before = PasswordHash;
 

@@ -19,6 +19,16 @@
     <button class="wc wc-close" id="win-close" aria-label="Close"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 5l14 14M19 5 5 19"></path></svg></button>
   </div>
 </header>
+<!-- unlock screen: shown instead of .app while the accounts are password-locked -->
+<main class="lock" id="lock" hidden aria-label="Unlock">
+  <form class="lockcard" id="lock-form" autocomplete="off">
+    <div class="lock-brand"><span class="lock-bar" aria-hidden="true"></span><div class="brand-name">Roblox<br>Account Manager</div></div>
+    <p class="dsub">Your accounts are locked with a password. Enter it to continue.</p>
+    <label class="lbl-col">Password<input class="field" type="password" id="lock-pw" autocomplete="off" spellcheck="false" maxlength="1000" autofocus></label>
+    <div class="formerr" id="lock-err" role="alert"></div>
+    <button class="btn btn-primary" id="lock-go" type="submit">Unlock</button>
+  </form>
+</main>
 <div class="app" id="app">
 
   <nav class="side" id="side" aria-label="Main">

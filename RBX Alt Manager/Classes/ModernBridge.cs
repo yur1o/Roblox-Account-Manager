@@ -97,9 +97,14 @@ namespace RBX_Alt_Manager.Classes
             Runner.Changed += Snapshot => Push("launchRun", Snapshot);
             ClientTracker.Updated += OnClients;
             MultiRoblox.Changed += OnMulti;
+            if (!AM.ModernLocked) StartBackground(); // behind the unlock screen these wait until the accounts are loaded
+            Debounce.Tick += (s, e) => { Debounce.Stop(); PushAccounts(); };
+        }
+
+        private static void StartBackground()
+        {
             ClientTracker.Start();
             Webhook.Start();
-            Debounce.Tick += (s, e) => { Debounce.Stop(); PushAccounts(); };
         }
 
         public void Dispose()
@@ -168,7 +173,13 @@ namespace RBX_Alt_Manager.Classes
         private void Reply(JToken Id, bool Ok, object Data, string Error) =>
             Post(JsonConvert.SerializeObject(new { id = Id, ok = Ok, data = Data, error = Error == null ? null : RedactingPatternLayout.Redact(Error) }));
 
-        public void Push(string Name, object Data) => Post(JsonConvert.SerializeObject(new { @event = Name, data = Data }));
+        // Until the accounts are unlocked the page gets nothing but window and dialog events.
+        public void Push(string Name, object Data)
+        {
+            if (AM.ModernLocked && Name != "winState" && Name != "dialog" && Name != "dialogClose") return;
+
+            Post(JsonConvert.SerializeObject(new { @event = Name, data = Data }));
+        }
 
         // Background work reports through here, so hop to the UI thread (WebView2 only accepts calls from it).
         private void Post(string Json)
@@ -265,10 +276,30 @@ namespace RBX_Alt_Manager.Classes
 
         // ---- commands ----
 
+        // Everything the page may ask while the data is still locked: the unlock itself, the window buttons and the dialog replies.
+        private static readonly string[] LockedOk = { "lockState", "unlock", "winMinimize", "winToggleMax", "winState", "winClose", "dialogShown", "dialogAnswer" };
+
         private async Task<object> Dispatch(string Cmd, JObject A, IReadOnlyList<object> Files)
         {
+            if (AM.ModernLocked && !LockedOk.Contains(Cmd)) throw new BridgeException("Unlock your accounts first.");
+
             switch (Cmd)
             {
+                // the unlock screen: only the look comes back (theme and accent are not secret); the password goes in and is never returned
+                case "lockState":
+                    return new { locked = AM.ModernLocked, theme = Pick(AccountManager.General.Get("ModernTheme"), Themes), accent = Pick(AccountManager.General.Get("ModernAccent"), Accents) };
+
+                case "unlock":
+                {
+                    string Error = await AM.UnlockFromModernAsync(Str(A, "password", 1000, true));
+
+                    if (Error != null) throw new BridgeException(Error);
+
+                    StartBackground();
+
+                    return new { };
+                }
+
                 case "getState":
                     return new
                     {
