@@ -1,3 +1,4 @@
+[![Release](https://img.shields.io/github/v/release/yur1o/Roblox-Account-Manager)](https://github.com/yur1o/Roblox-Account-Manager/releases/latest)
 ![License](https://img.shields.io/github/license/yur1o/Roblox-Account-Manager)
 
 # Roblox Account Manager (Modern)
@@ -51,14 +52,11 @@ This version keeps the original app's features and data files, and adds a new in
 
 ## Install
 
-There are no prebuilt releases yet. Build it yourself:
+1. Download the latest `Roblox.Account.Manager.x.x.x.zip` from [Releases](https://github.com/yur1o/Roblox-Account-Manager/releases/latest).
+2. **Extract it** into its own folder (don't run it from inside the zip).
+3. Run `Roblox Account Manager.exe`.
 
-1. Install Visual Studio 2022 or the Build Tools with the .NET desktop workload.
-2. Build the solution:
-   ```powershell
-   msbuild "RBX Alt Manager.sln" /t:Build /p:Configuration=Release
-   ```
-3. Copy `Roblox Account Manager.exe`, `Roblox Account Manager.exe.config` and the `runtimes` folder from `build\Release` into a folder of your choice and run the exe.
+**Build it yourself (optional):** with Visual Studio 2022 or the Build Tools (.NET desktop workload), run `msbuild "RBX Alt Manager.sln" /t:Build /p:Configuration=Release`, then copy `Roblox Account Manager.exe`, its `.exe.config`, `libsodium.dll`, `libsodium-64.dll`, `sodium.dll.config`, `log4.config` and the `runtimes` folder from `build\Release`.
 
 **Upgrading from the original 3.x:** close the app, back up your whole folder, then replace the exe, its `.exe.config`, and add the `runtimes` folder. Your `AccountData.json`, settings and themes are kept as they are.
 
