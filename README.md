@@ -58,7 +58,7 @@ This version keeps the original app's features and data files, and adds a new in
 
 **Build it yourself (optional):** with Visual Studio 2022 or the Build Tools (.NET desktop workload), run `msbuild "RBX Alt Manager.sln" /t:Build /p:Configuration=Release`, then copy `Roblox Account Manager.exe`, its `.exe.config`, `libsodium.dll`, `libsodium-64.dll`, `sodium.dll.config`, `log4.config` and the `runtimes` folder from `build\Release`.
 
-**Upgrading from the original 3.x:** close the app, back up your whole folder, then replace the exe, its `.exe.config`, and add the `runtimes` folder. Your `AccountData.json`, settings and themes are kept as they are.
+**Upgrading from the original 3.x:** close the app, back up your whole folder, then extract the release zip over it (it holds only program files). Your `AccountData.json`, settings and themes are kept as they are.
 
 ## Multi Roblox
 
