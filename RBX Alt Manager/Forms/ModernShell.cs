@@ -42,7 +42,7 @@ namespace RBX_Alt_Manager.Forms
         // The page has loaded and is talking to the bridge: in-page dialogs (Dialogs.cs) can be shown.
         public bool PageReady => Ready && !IsDisposed && Bridge != null && Bridge.PageSeen;
 
-        private static readonly Size NormalSize = new Size(1360, 840), NormalMin = new Size(1000, 640), CompactSize = new Size(420, 520);
+        private static readonly Size NormalSize = new Size(1360, 840), NormalMin = new Size(1000, 640);
 
         // True while the unlock screen is up: a small fixed-size window that cannot be maximized or resized. Nothing about it is saved (the main window has no saved bounds).
         private bool Compact;
@@ -53,9 +53,10 @@ namespace RBX_Alt_Manager.Forms
             using (Graphics G = Graphics.FromHwnd(IntPtr.Zero)) return G.DpiX / 96f;
         }
 
-        public ModernShell(bool Compact = false)
+        // CompactTo = the logical size of the small fixed window used behind a gate (unlock / first-run setup); Size.Empty = the normal window.
+        public ModernShell(Size CompactTo = default)
         {
-            this.Compact = Compact;
+            Compact = !CompactTo.IsEmpty;
             Text = "Roblox Account Manager";
             StartPosition = FormStartPosition.CenterScreen;
 
@@ -63,7 +64,7 @@ namespace RBX_Alt_Manager.Forms
             {
                 float K = ScreenScale();
 
-                Size = MinimumSize = MaximumSize = new Size((int)(CompactSize.Width * K), (int)(CompactSize.Height * K));
+                Size = MinimumSize = MaximumSize = new Size((int)(CompactTo.Width * K), (int)(CompactTo.Height * K));
                 MaximizeBox = false;
             }
             else

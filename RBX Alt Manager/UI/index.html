@@ -29,6 +29,23 @@
     <button class="btn btn-primary" id="lock-go" type="submit">Unlock</button>
   </form>
 </main>
+<!-- first-run setup: how the saved accounts are protected (same small window as the unlock screen) -->
+<main class="lock" id="setup" hidden aria-label="Set up">
+  <form class="lockcard" id="setup-form" autocomplete="off">
+    <div class="lock-brand"><span class="lock-bar" aria-hidden="true"></span><div class="brand-name">Roblox<br>Account Manager</div></div>
+    <p class="dsub">Choose how your saved accounts are protected. You can change this later in Settings.</p>
+    <div class="optcards one" role="group" aria-label="Protection">
+      <button type="button" class="optcard" id="su-windows" aria-pressed="false"><b>Default encryption</b><span>Tied to your Windows account on this PC. No password, but the file won't open on another PC or user; anyone signed in as you can open it.</span></button>
+      <button type="button" class="optcard on" id="su-password" aria-pressed="true"><b>Password (recommended)</b><span>Works on any PC. You enter the password every time the app starts; it can't be recovered if you forget it.</span></button>
+    </div>
+    <div class="dfields" id="su-fields">
+      <label class="lbl-col">Password (at least 8 characters)<input class="field" type="password" id="su-p1" autocomplete="off" spellcheck="false" maxlength="200"></label>
+      <label class="lbl-col">Repeat the password<input class="field" type="password" id="su-p2" autocomplete="off" spellcheck="false" maxlength="200"></label>
+    </div>
+    <div class="formerr" id="su-err" role="alert"></div>
+    <button class="btn btn-primary" id="su-go" type="submit">Continue</button>
+  </form>
+</main>
 <div class="app" id="app">
 
   <nav class="side" id="side" aria-label="Main">

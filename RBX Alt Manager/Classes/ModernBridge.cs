@@ -97,7 +97,7 @@ namespace RBX_Alt_Manager.Classes
             Runner.Changed += Snapshot => Push("launchRun", Snapshot);
             ClientTracker.Updated += OnClients;
             MultiRoblox.Changed += OnMulti;
-            if (!AM.ModernLocked) StartBackground(); // behind the unlock screen these wait until the accounts are loaded
+            if (AM.Gate == AccountManager.GateKind.None) StartBackground(); // behind the unlock / setup screen these wait until it is done
             Debounce.Tick += (s, e) => { Debounce.Stop(); PushAccounts(); };
         }
 
@@ -176,7 +176,7 @@ namespace RBX_Alt_Manager.Classes
         // Until the accounts are unlocked the page gets nothing but window and dialog events.
         public void Push(string Name, object Data)
         {
-            if (AM.ModernLocked && Name != "winState" && Name != "dialog" && Name != "dialogClose") return;
+            if (AM.Gate != AccountManager.GateKind.None && Name != "winState" && Name != "dialog" && Name != "dialogClose") return;
 
             Post(JsonConvert.SerializeObject(new { @event = Name, data = Data }));
         }
@@ -276,18 +276,18 @@ namespace RBX_Alt_Manager.Classes
 
         // ---- commands ----
 
-        // Everything the page may ask while the data is still locked: the unlock itself, the window buttons and the dialog replies.
+        // Everything the page may ask behind a gate: the unlock itself (setEncryption too, at first-run setup only), the window buttons and the dialog replies.
         private static readonly string[] LockedOk = { "lockState", "unlock", "winMinimize", "winToggleMax", "winState", "winClose", "dialogShown", "dialogAnswer" };
 
         private async Task<object> Dispatch(string Cmd, JObject A, IReadOnlyList<object> Files)
         {
-            if (AM.ModernLocked && !LockedOk.Contains(Cmd)) throw new BridgeException("Unlock your accounts first.");
+            if (AM.Gate != AccountManager.GateKind.None && !LockedOk.Contains(Cmd) && !(Cmd == "setEncryption" && AM.Gate == AccountManager.GateKind.Setup)) throw new BridgeException(AM.Gate == AccountManager.GateKind.Setup ? "Choose how to protect your accounts first." : "Unlock your accounts first.");
 
             switch (Cmd)
             {
                 // the unlock screen: only the look comes back (theme and accent are not secret); the password goes in and is never returned
                 case "lockState":
-                    return new { locked = AM.ModernLocked, theme = Pick(AccountManager.General.Get("ModernTheme"), Themes), accent = Pick(AccountManager.General.Get("ModernAccent"), Accents) };
+                    return new { gate = AM.Gate.ToString().ToLowerInvariant(), theme = Pick(AccountManager.General.Get("ModernTheme"), Themes), accent = Pick(AccountManager.General.Get("ModernAccent"), Accents) };
 
                 case "unlock":
                 {
@@ -421,6 +421,8 @@ namespace RBX_Alt_Manager.Classes
                     string Error = AM.ChangeEncryption(Mode, Str(A, "current", 200) ?? string.Empty, Str(A, "password", 200) ?? string.Empty, Str(A, "confirm", 200) ?? string.Empty);
 
                     if (Error != null) throw new BridgeException(Error);
+
+                    if (AM.Gate == AccountManager.GateKind.Setup) { AM.GateDone(); StartBackground(); } // first run: the choice was the last thing the app waited for
 
                     return new { mode = AM.EncryptionMode };
                 }

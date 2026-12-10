@@ -25,9 +25,20 @@ namespace RBX_Alt_Manager
         private bool ModernStarting;
         private bool ClassicParked; // the classic window is parked off-screen until we know whether the HTML window works
 
-        // The data is password-locked and the modern window's own unlock screen is up (the classic panel is not shown). While true the bridge
-        // refuses everything but unlocking and the window buttons, and sends the page nothing, so no account data reaches it.
-        public bool ModernLocked { get; private set; }
+        // What the modern window must finish before the app proper starts (the classic panel is not shown meanwhile):
+        // Unlock = password-locked data, Setup = first run, the encryption choice. While a gate is up the bridge refuses everything but that step and the
+        // window buttons, sends the page nothing, and background work waits, so no account data reaches the page.
+        public enum GateKind { None, Unlock, Setup }
+
+        public GateKind Gate { get; private set; }
+
+        // The gate is passed: the page now shows the normal UI, and the startup work that waited can run (after the page has its answer, so any dialog it opens appears over the normal UI).
+        public void GateDone()
+        {
+            Gate = GateKind.None;
+
+            BeginInvoke((Action)RunStartupTasks);
+        }
 
         private int UnlockFailures;
         private DateTime NextUnlockAt;
@@ -119,7 +130,7 @@ namespace RBX_Alt_Manager
                 {
                     if (ModernShell.RuntimeVersion() == null) { FallBackToClassic("WebView2 runtime not found"); return; }
 
-                    Shell = new ModernShell(ModernLocked);
+                    Shell = new ModernShell(Gate == GateKind.Unlock ? new Size(420, 520) : Gate == GateKind.Setup ? SetupSize : Size.Empty);
                     Shell.Show();
 
                     if (!await Shell.InitializeAsync())
@@ -139,7 +150,7 @@ namespace RBX_Alt_Manager
                 ClassicParked = false;
                 Hide(); // stays the main form, just not visible
 
-                if (ModernLocked) _ = WatchUnlockPageAsync();
+                if (Gate != GateKind.None) _ = WatchGatePageAsync();
             }
             finally { ModernStarting = false; }
         }
@@ -150,28 +161,56 @@ namespace RBX_Alt_Manager
 
             ModernWanted = false; // for this run only, the setting stays as the user left it
 
-            bool WasLocked = ModernLocked;
+            GateKind Was = Gate;
 
-            ModernLocked = false;
+            Gate = GateKind.None;
 
-            if (WasLocked) ShowClassicUnlock(); // never lock the user out: the classic panel takes over
+            if (Was == GateKind.Unlock) ShowClassicUnlock(); // never lock the user out: the classic panel takes over
+            else if (Was == GateKind.Setup) ResetEncryption();
 
             ShowClassic();
             SetStatus(WebViewMissingMessage);
 
-            if (WasLocked) RunStartupTasks(); // the classic flow runs these while its panel is up
+            if (Was != GateKind.None) RunStartupTasks(); // the classic flow runs these while its panel is up
         }
 
-        // Locked and the page never came up (or died): drop the modern window and use the classic panel.
-        private async Task WatchUnlockPageAsync()
+        // The startup work (see RunStartupTasks) once the modern window shows dialogs in-page; at most 15 s, then it goes ahead (classic boxes) rather than never.
+        private async Task RunStartupWhenReadyAsync()
+        {
+            for (int i = 0; i < 30 && ModernWanted && Shell?.PageReady != true; i++) await Task.Delay(500);
+
+            RunStartupTasks();
+        }
+
+        // For prompts raised on a worker thread at startup: waits until the modern window can show them in-page (and no unlock / setup screen is up).
+        // Gives up after 30 s without the window, so the prompt falls back to the classic box instead of never appearing.
+        private void WaitForModernReady()
+        {
+            for (int Waited = 0; ModernWanted && IsHandleCreated;)
+            {
+                bool Ready = false, Gated = false;
+
+                try { Invoke((Action)(() => { Gated = Gate != GateKind.None; Ready = !Gated && ModernHost?.PageReady == true; })); }
+                catch (Exception) { return; } // closing
+
+                if (Ready || (!Gated && ++Waited >= 60)) return;
+
+                System.Threading.Thread.Sleep(500);
+            }
+        }
+
+        private static readonly Size SetupSize = new Size(440, 660);
+
+        // Gated and the page never came up (or died): drop the modern window and use the classic panel.
+        private async Task WatchGatePageAsync()
         {
             DateTime LastSeen = DateTime.UtcNow;
 
-            while (ModernLocked)
+            while (Gate != GateKind.None)
             {
                 await Task.Delay(1000);
 
-                if (!ModernLocked) return;
+                if (Gate == GateKind.None) return;
 
                 if (Shell != null && Shell.PageReady) { LastSeen = DateTime.UtcNow; continue; }
 
@@ -180,7 +219,7 @@ namespace RBX_Alt_Manager
                 Shell?.Quit();
                 Shell = null;
                 ClassicParked = true; // so ShowClassic puts the window back on screen
-                FallBackToClassic("the unlock page did not load");
+                FallBackToClassic("the unlock / setup page did not load");
 
                 return;
             }
@@ -191,7 +230,7 @@ namespace RBX_Alt_Manager
         // that window are refused; the count lives in memory only.
         public async Task<string> UnlockFromModernAsync(string Password)
         {
-            if (!ModernLocked) return "Already unlocked.";
+            if (Gate != GateKind.Unlock) return "Already unlocked.";
 
             if (DateTime.UtcNow < NextUnlockAt) return "Wait a moment before trying again.";
 
@@ -213,9 +252,7 @@ namespace RBX_Alt_Manager
             }
 
             UnlockFailures = 0;
-            ModernLocked = false;
-
-            BeginInvoke((Action)RunStartupTasks); // after the page has its answer, so any dialog they open appears over the normal UI
+            GateDone();
 
             return null;
         }
@@ -286,7 +323,7 @@ namespace RBX_Alt_Manager
         // Returns a message for the user, or null once the change is saved. Passwords are only read here and never returned or logged.
         public string ChangeEncryption(string Mode, string Current, string Password, string Confirm)
         {
-            if (PasswordPanel.Visible || ModernLocked) return "Unlock your accounts first.";
+            if (PasswordPanel.Visible || Gate == GateKind.Unlock) return "Unlock your accounts first."; // (at Setup there is nothing to unlock: this is the first choice)
 
             ReadOnlyMemory<byte> Before = PasswordHash;
 
@@ -299,7 +336,7 @@ namespace RBX_Alt_Manager
 
             if (Mode == "password")
             {
-                if (Password.Length < 4) return "Your password must contain 4 or more characters.";
+                if (Password.Length < MinNewPasswordLength) return "Your password must contain 8 or more characters.";
                 if (Password != Confirm) return "The two passwords don't match.";
             }
 

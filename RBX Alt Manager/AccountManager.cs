@@ -368,7 +368,7 @@ namespace RBX_Alt_Manager
                 {
                     if (Hash == null)
                     {
-                        if (ModernWanted) ModernLocked = true; // the modern window shows its own unlock screen (see AccountManager.Modern.cs)
+                        if (ModernWanted) Gate = GateKind.Unlock; // the modern window shows its own unlock screen (see AccountManager.Modern.cs)
                         else ShowClassicUnlock();
 
                         return;
@@ -589,13 +589,15 @@ namespace RBX_Alt_Manager
             PasswordSelectionPanel.Visible = true;
         }
 
+        public const int MinNewPasswordLength = 8; // new passwords only; unlocking still accepts the old 4+ so existing passwords keep working
+
         private ReadOnlyMemory<byte> LastHash = null;
 
         private void SetPasswordButton_Click(object sender, EventArgs e)
         {
-            if (PasswordSelectionTB.Text.Length < 4)
+            if (PasswordSelectionTB.Text.Length < MinNewPasswordLength)
             {
-                Dialogs.Show("Invalid password, your password must contain 4 or more characters", "Roblox Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Dialogs.Show("Invalid password, your password must contain 8 or more characters", "Roblox Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
@@ -885,7 +887,8 @@ namespace RBX_Alt_Manager
             if (File.Exists(SaveFilePath))
                 LoadAccounts();
             else
-                ResetEncryption();
+                if (ModernWanted) Gate = GateKind.Setup; // first run: the modern window asks how to protect the data
+                else ResetEncryption();
 
             ApplyTheme();
 
@@ -936,6 +939,8 @@ namespace RBX_Alt_Manager
 
                             if (double.TryParse(New, out double NV) && double.TryParse(Current, out double CV) && NV > CV)
                             {
+                                WaitForModernReady(); // so the prompt is an in-page dialog, and not over the unlock screen
+
                                 bool ShouldUpdate = Utilities.YesNoPrompt("Roblox Account Manager", "An update is available", "Would you like to update now?");
 
                                 if (ShouldUpdate)
@@ -1405,12 +1410,19 @@ namespace RBX_Alt_Manager
         {
             StartModern();
 
-            if (!ModernLocked) RunStartupTasks(); // behind the modern unlock screen they wait for the unlock
+            // Behind the modern unlock / setup screen they wait until it is done (GateDone). Otherwise they wait for the modern window, so their dialogs are in-page ones.
+            if (Gate == GateKind.None) { if (ModernWanted) _ = RunStartupWhenReadyAsync(); else RunStartupTasks(); }
         }
 
         // What starts once the window is up (and, with a password, unlocked): Multi Roblox, Account Control, the runtime and cookie-refresh checks.
+        private bool StartupRan;
+
         private void RunStartupTasks()
         {
+            if (StartupRan) return; // GateDone, the fallback and the page-ready wait can each ask
+
+            StartupRan = true;
+
             if (!UpdateMultiRoblox() && !General.Get<bool>("HideRbxAlert"))
                 Dialogs.Show("Roblox is currently running. Multi Roblox will activate by itself once Roblox is closed.", "Roblox Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
 

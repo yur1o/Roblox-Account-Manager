@@ -103,7 +103,8 @@
     if (s < 86400) return Math.floor(s / 3600) + ' h ago';
     var d = Math.floor(s / 86400);
     if (d < 60) return plural(d, 'day', 'days') + ' ago';
-    return new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    var dt = new Date(ms); // short so it fits the Last used column: "Jun 12" this year, "Jun 2025" before
+    return dt.toLocaleDateString(undefined, dt.getFullYear() === new Date().getFullYear() ? { month: 'short', day: 'numeric' } : { month: 'short', year: 'numeric' });
   }
   function clock(ms) { return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }); }
   function dayLabel(ms) {
@@ -2015,12 +2016,12 @@
       Object.keys(cards).forEach(function (k) { cards[k].classList.toggle('on', k === pick); cards[k].setAttribute('aria-pressed', k === pick ? 'true' : 'false'); });
       clear(fields);
       if (cur === 'password') fields.appendChild(h('label', { class: 'lbl-col' }, 'Current password', curIn));
-      if (pick === 'password') fields.appendChild(h('div', { class: 'dfields' }, h('label', { class: 'lbl-col' }, 'New password (at least 4 characters)', p1), h('label', { class: 'lbl-col' }, 'Repeat the new password', p2)));
+      if (pick === 'password') fields.appendChild(h('div', { class: 'dfields' }, h('label', { class: 'lbl-col' }, 'New password (at least 8 characters)', p1), h('label', { class: 'lbl-col' }, 'Repeat the new password', p2)));
     }
     var form = h('form', { class: 'dialog narrow', role: 'dialog', 'aria-label': 'Encryption method', on: { submit: function (e) {
       e.preventDefault(); err.textContent = '';
       if (cur === 'password' && curIn.value.length < 4) { err.textContent = 'Enter your current password.'; return; }
-      if (pick === 'password' && p1.value.length < 4) { err.textContent = 'Your password must contain 4 or more characters.'; return; }
+      if (pick === 'password' && p1.value.length < 8) { err.textContent = 'Your password must contain 8 or more characters.'; return; }
       if (pick === 'password' && p1.value !== p2.value) { err.textContent = "The two passwords don't match."; return; }
       save.disabled = cancel.disabled = true;
       call('setEncryption', { mode: pick, current: curIn.value, password: p1.value, confirm: p2.value }).then(function (r) {
@@ -2071,11 +2072,46 @@
   if (!wv) { toast('Open this page inside Roblox Account Manager.', true); return; }
 
   // Password-locked data: the app sends nothing but the look until the password is accepted. The password only goes page -> app and the field is cleared after every try.
-  function showLock(look) {
-    var pw = $('#lock-pw'), err = $('#lock-err'), go = $('#lock-go'), busy = false;
+  // The small window behind a gate (unlock / first-run setup): theme, classes, then the grow into the main UI once it is passed.
+  function openGate(look, id) {
     document.documentElement.dataset.theme = look.theme; document.documentElement.dataset.accent = look.accent;
     document.body.classList.add('locked'); document.documentElement.classList.add('locked');
-    $('#lock').hidden = false;
+    $(id).hidden = false;
+  }
+  function closeGate(id) {
+    $(id).classList.add('leaving'); // short fade, then the window grows (once, no animation) and the main UI appears
+    return new Promise(function (r) { setTimeout(r, 180); }).then(function () { return call('winExpand'); }).catch(function () {}).then(function () {
+      $(id).hidden = true; document.body.classList.remove('locked'); document.documentElement.classList.remove('locked');
+      boot();
+    });
+  }
+
+  function showSetup(look) {
+    var pick = 'password', p1 = $('#su-p1'), p2 = $('#su-p2'), err = $('#su-err'), go = $('#su-go'), busy = false;
+    function sync() {
+      ['windows', 'password'].forEach(function (k) { var b = $('#su-' + k); b.classList.toggle('on', k === pick); b.setAttribute('aria-pressed', k === pick ? 'true' : 'false'); });
+      $('#su-fields').hidden = pick !== 'password'; err.textContent = '';
+    }
+    $('#su-windows').addEventListener('click', function () { pick = 'windows'; sync(); });
+    $('#su-password').addEventListener('click', function () { pick = 'password'; sync(); p1.focus(); });
+    openGate(look, '#setup'); sync(); p1.focus();
+    $('#setup-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (busy) return;
+      if (pick === 'password' && p1.value.length < 8) { err.textContent = 'Your password must contain 8 or more characters.'; p1.focus(); return; }
+      if (pick === 'password' && p1.value !== p2.value) { err.textContent = "The two passwords don't match."; p2.focus(); return; }
+      busy = true; go.disabled = true; err.textContent = '';
+      var a = pick === 'password' ? p1.value : '', b = pick === 'password' ? p2.value : ''; p1.value = p2.value = ''; // only the app keeps it
+      call('setEncryption', { mode: pick, password: a, confirm: b }).then(function () { return closeGate('#setup'); }).catch(function (x) {
+        err.textContent = x && x.message ? x.message : 'Something went wrong.'; busy = false; go.disabled = false; (pick === 'password' ? p1 : go).focus();
+      });
+      a = b = null;
+    });
+  }
+
+  function showLock(look) {
+    var pw = $('#lock-pw'), err = $('#lock-err'), go = $('#lock-go'), busy = false;
+    openGate(look, '#lock');
     pw.focus();
     $('#lock-form').addEventListener('submit', function (e) {
       e.preventDefault();
@@ -2083,13 +2119,7 @@
       if (!pw.value) { err.textContent = 'Enter your password.'; pw.focus(); return; }
       busy = true; go.disabled = true; err.textContent = '';
       var secret = pw.value; pw.value = '';
-      call('unlock', { password: secret }).then(function () {
-        $('#lock').classList.add('leaving'); // short fade, then the window grows (once, no animation) and the main UI appears
-        return new Promise(function (r) { setTimeout(r, 180); }).then(function () { return call('winExpand'); }).catch(function () {}).then(function () {
-          $('#lock').hidden = true; document.body.classList.remove('locked'); document.documentElement.classList.remove('locked');
-          boot();
-        });
-      }).catch(function (x) {
+      call('unlock', { password: secret }).then(function () { return closeGate('#lock'); }).catch(function (x) {
         err.textContent = x && x.message ? x.message : 'Wrong password';
         busy = false; go.disabled = false; pw.focus();
       });
@@ -2097,7 +2127,7 @@
     });
   }
 
-  call('lockState').then(function (r) { if (r.locked) showLock(r); else boot(); }).catch(fail);
+  call('lockState').then(function (r) { if (r.gate === 'unlock') showLock(r); else if (r.gate === 'setup') showSetup(r); else boot(); }).catch(fail);
 
   function boot() {
   renderTabs();
