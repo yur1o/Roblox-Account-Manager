@@ -3,7 +3,7 @@
 
 # Roblox Account Manager (Modern)
 
-A modernized fork of [ic3w0lf22/Roblox-Account-Manager](https://github.com/ic3w0lf22/Roblox-Account-Manager): keep many Roblox accounts in one app and launch any of them into a game without logging in and out.
+A modernized version of [ic3w0lf22/Roblox-Account-Manager](https://github.com/ic3w0lf22/Roblox-Account-Manager): keep many Roblox accounts in one app and launch any of them into a game without logging in and out.
 
 This version keeps the original app's features and data files, and adds a new interface, a safer login window, and tools for running several accounts at once.
 
@@ -95,6 +95,6 @@ No, Windows only.
 
 ## Credits and license
 
-Based on [Roblox Account Manager](https://github.com/ic3w0lf22/Roblox-Account-Manager) by ic3w0lf22 and its contributors. This fork is modified from the original.
+Based on [Roblox Account Manager](https://github.com/ic3w0lf22/Roblox-Account-Manager) by ic3w0lf22 and its contributors. This version is modified from the original.
 
 Licensed under the [GNU GPL v3](LICENSE), the same as the original.
