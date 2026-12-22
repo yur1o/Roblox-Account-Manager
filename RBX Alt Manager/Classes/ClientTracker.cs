@@ -74,6 +74,10 @@ namespace RBX_Alt_Manager.Classes
         // The Roblox player logs. Settable so a test can point it at fake logs.
         public static string LogDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Roblox", "logs");
 
+        // Every tracked client and its main window (zero while it has none), as of the last poll. Replaced whole, never edited: readable without the lock.
+        public static IReadOnlyDictionary<int, IntPtr> Windows => Handles;
+        private static volatile Dictionary<int, IntPtr> Handles = new Dictionary<int, IntPtr>();
+
         // Raised with a snapshot (the same object Snapshot() returns) when something visible changed. Called on a pool thread, never while holding the lock.
         public static event Action<object> Updated;
 
@@ -248,7 +252,7 @@ namespace RBX_Alt_Manager.Classes
 
             // 3. stats, windows, logs, exits
             HashSet<int> WatchPids = new HashSet<int>(Clients.Values.Select(C => C.Pid));
-            Dictionary<int, Native.Win> Windows = WatchPids.Count > 0 ? Native.MainWindows(WatchPids) : new Dictionary<int, Native.Win>();
+            Dictionary<int, Native.Win> Wins = WatchPids.Count > 0 ? Native.MainWindows(WatchPids) : new Dictionary<int, Native.Win>();
 
             AttachLogs(Now);
 
@@ -261,7 +265,7 @@ namespace RBX_Alt_Manager.Classes
                     if (Native.TryTimes(C.Pid, out _, out long Cpu100ns)) SampleCpu(C, Cpu100ns, Now);
                     if (Native.TryWorkingSet(C.Pid, out long Ws)) C.WorkingSet = Ws;
 
-                    C.Window = Windows.TryGetValue(C.Pid, out Native.Win W) ? Native.StateName(W) : "none";
+                    C.Window = Wins.TryGetValue(C.Pid, out Native.Win W) ? Native.StateName(W) : "none";
                 }
 
                 TryReadLog(C);
@@ -269,6 +273,10 @@ namespace RBX_Alt_Manager.Classes
                 if (Gone) { Clients.Remove(C.Key); OnExit(C, Now); }
                 else if (C.UserId != 0) ConsiderRejoin(C, Now);
             }
+
+            var Found = new Dictionary<int, IntPtr>();
+            foreach (Client C in Clients.Values) Found[C.Pid] = Wins.TryGetValue(C.Pid, out Native.Win W) ? W.Handle : IntPtr.Zero;
+            Handles = Found;
 
             RunDue(Now);
         }
@@ -616,6 +624,11 @@ namespace RBX_Alt_Manager.Classes
 
         public class WindowResult { public long UserId; public bool Ok; public string State; public string Error; }
 
+        public static List<IntPtr> WindowsOf(ICollection<long> UserIds)
+        {
+            lock (Gate) return Clients.Values.Where(C => UserIds.Contains(C.UserId) && Handles.ContainsKey(C.Pid)).Select(C => Handles[C.Pid]).ToList();
+        }
+
         public static async Task<List<WindowResult>> WindowAction(IEnumerable<long> UserIds, string Action)
         {
             var Todo = new List<(long User, int Pid, IntPtr Hwnd)>();
@@ -678,6 +691,8 @@ namespace RBX_Alt_Manager.Classes
             foreach (IntPtr H in All) Native.Apply(H, "restore");
 
             await Task.Delay(400);
+
+            foreach (IntPtr H in All) LiveWall.Rescue(H);
 
             int Ok = All.Count(H => Native.Expected("restore", Native.Read(H)));
 

@@ -1,5 +1,6 @@
 using Newtonsoft.Json.Linq;
 using System;
+using System.Drawing;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -31,13 +32,60 @@ namespace RBX_Alt_Manager.Classes
                     return Task.FromResult<object>(ClientTracker.Snapshot());
                 }
 
-                case "windowAction": return WindowActionAsync(A);
+                case "windowAction":
+                    Wall.HoldForeground(); // "Show window" on a live tile must not hand the client the focus
+                    return WindowActionAsync(A);
 
-                case "showAllWindows": return ShowAllWindowsAsync();
+                case "showAllWindows":
+                    Wall.HoldForeground(); // as above: in Live they end up parked, not spotlighted
+                    return ShowAllWindowsAsync();
+
+                case "liveLayout":
+                    Wall.Apply(ReadLayout(A));
+                    return Task.FromResult<object>(new { });
 
                 default: return null;
             }
         }
+
+        private const int MaxTiles = 64;
+
+        // Pids the tracker does not know are dropped, not refused: a client can close while its layout is on the way.
+        private static LiveWall.Layout ReadLayout(JObject A)
+        {
+            if (!(A["tiles"] is JArray Tiles) || Tiles.Count > MaxTiles) throw new BridgeException("Invalid layout.");
+
+            var L = new LiveWall.Layout { Suspended = Bool(A, "suspended"), Clip = ReadRect(A["clip"] as JObject) };
+
+            foreach (JToken T in Tiles)
+            {
+                LiveWall.Tile Tile = ReadTile(T as JObject);
+
+                if (ClientTracker.Windows.ContainsKey(Tile.Pid) && !L.Tiles.Any(X => X.Pid == Tile.Pid)) L.Tiles.Add(Tile);
+            }
+
+            if (A["spot"] != null && A["spot"].Type != JTokenType.Null)
+            {
+                LiveWall.Tile Spot = ReadTile(A["spot"] as JObject);
+
+                Spot.Focus = Px(A["spot"]["focus"], 0, int.MaxValue);
+
+                if (ClientTracker.Windows.ContainsKey(Spot.Pid)) L.Spot = Spot;
+            }
+
+            return L;
+        }
+
+        private static LiveWall.Tile ReadTile(JObject O) => new LiveWall.Tile { Rect = ReadRect(O), Pid = Px(O["pid"], 1, int.MaxValue) };
+
+        private static Rectangle ReadRect(JObject O)
+        {
+            if (O == null) throw new BridgeException("Invalid layout.");
+
+            return new Rectangle(Px(O["x"], -100000, 100000), Px(O["y"], -100000, 100000), Px(O["w"], 0, 20000), Px(O["h"], 0, 20000));
+        }
+
+        private static int Px(JToken T, int Min, int Max) => T?.Type == JTokenType.Integer && (long)T >= Min && (long)T <= Max ? (int)(long)T : throw new BridgeException("Invalid layout.");
 
         private async Task<object> WindowActionAsync(JObject A)
         {
@@ -48,12 +96,16 @@ namespace RBX_Alt_Manager.Classes
             var Ids = NonEmpty(Accounts(A)).Select(a => a.UserID).ToList();
             var Results = await ClientTracker.WindowAction(Ids, Action);
 
+            if (Action == "show" || Action == "restore") Wall.SendHome(ClientTracker.WindowsOf(Ids)); // a parked window would stay covered
+
             return new { results = Results.Select(R => new { userId = R.UserId, ok = R.Ok, state = R.State, error = R.Error }).ToArray(), clients = ClientTracker.Snapshot() };
         }
 
         private async Task<object> ShowAllWindowsAsync()
         {
             var R = await ClientTracker.ShowAllWindows();
+
+            Wall.SendHome(ClientTracker.Windows.Values);
 
             return new { shown = R.Shown, failed = R.Failed };
         }

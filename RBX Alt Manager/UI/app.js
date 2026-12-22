@@ -88,7 +88,7 @@
 
   function toast(text, isErr) {
     var t = $('#toast');
-    t.textContent = text; t.className = isErr ? 'err' : ''; t.hidden = false;
+    t.textContent = text; t.title = text; t.className = isErr ? 'err' : ''; t.hidden = false; // title: the live view cuts long ones off
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { t.hidden = true; }, isErr ? 6000 : 3500);
   }
@@ -142,7 +142,7 @@
   function visibleOrder() { var out = []; groups(visible()).forEach(function (g) { g.items.forEach(function (a) { out.push(a.userId); }); }); return out; }
 
   // ---------- rendering: accounts ----------
-  function renderAll() { renderNav(); renderAccounts(); renderLaunch(); renderSettings(); renderBackupScope(); }
+  function renderAll() { renderNav(); renderAccounts(); renderLaunch(); renderSettings(); renderBackupScope(); renderLive(); }
 
   function multiLabel(st) { return !st.multiRoblox || st.multiState === 'off' || !st.multiState ? 'Off' : st.multiState === 'waiting' ? 'Waiting for Roblox to close' : 'Active'; }
 
@@ -263,7 +263,7 @@
       var pc = tr.querySelector('td.c-pres');
       if (pc && inGame(a) !== pc.querySelector('.pres').classList.contains('ingame')) pc.replaceWith(presCell(presOf(a)));
     });
-    renderClientBar(); renderClientBox();
+    renderClientBar(); renderClientBox(); renderLive();
   }
 
   function renderClientBar() {
@@ -687,6 +687,117 @@
     if (v === 'activity') loadActivity();
     if (v === 'backups') { loadBackupInfo(); renderBackupScope(); }
     if (v === 'settings') refreshSettings();
+    document.body.classList.toggle('live-view', v === 'live');
+    if (v === 'live') { window.scrollTo(0, 0); loadClients(); renderLive(); }
+    else { document.body.classList.remove('spotting'); sendLayout(); } // at once: the feeds must not linger over the next view
+  }
+
+  // ---------- live wall ----------
+  // The page draws empty boxes and says where they are; the app lays the live pictures (and the spotlighted window) on top of them.
+  var LV = { spot: 0, tiles: {}, hung: [], small: null, sent: '', frame: 0, focus: 0 };
+
+  function liveName(c) { var a = c.userId ? byId(c.userId) : null; return a ? label(a) : 'Unknown client ' + c.pid; }
+  function liveStatus(c) {
+    if (LV.hung.indexOf(c.pid) >= 0) return ['warn', 'Not responding'];
+    if (c.state === 'disconnected') return ['warn', 'Disconnected'];
+    if (c.window === 'visible') return ['ingame', 'Running'];
+    return ['', c.window === 'none' ? 'Starting' : cap1(c.window)];
+  }
+
+  function spotlight(pid) {
+    LV.spot = pid;
+    LV.focus++; // also for the tile already in the spotlight: its window gets the keyboard back
+    window.scrollTo(0, 0);
+    renderLive();
+    sendLayout(); // not on the next frame: the page may be covered by the game, and frames pause then
+  }
+
+  function liveTile(pid) {
+    var t = { c: null };
+    t.ph = h('span', { class: 'live-ph' });
+    t.btn = h('button', { type: 'button', class: 'live-tile', on: { click: function () { spotlight(pid); } } }, t.ph);
+    t.name = h('span', { class: 'nm' }); t.status = h('span'); t.use = h('span', { class: 'run-sub mono' });
+    t.show = h('button', { type: 'button', class: 'btn btn-sm', on: { click: function () { doWindow([t.c.userId], 'restore'); } } }, 'Show window');
+    t.el = h('li', { class: 'live-item' }, t.btn, h('div', { class: 'live-meta' }, t.name, t.status, t.use, t.show));
+    return t;
+  }
+
+  // Tiles are kept by pid and updated in place, so the 2 second updates keep focus and hover.
+  function renderLive() {
+    if (S.view !== 'live') return;
+    var cs = CL.clients, grid = $('#live-grid'), alive = {};
+    if (LV.spot && !cs.some(function (c) { return c.pid === LV.spot; })) { LV.spot = 0; toast('The spotlighted client closed.'); }
+
+    cs.forEach(function (c, i) {
+      var t = LV.tiles[c.pid] || (LV.tiles[c.pid] = liveTile(c.pid)), st = liveStatus(c), name = liveName(c), spot = c.pid === LV.spot;
+      t.c = c; alive[c.pid] = true;
+      if (grid.children[i] !== t.el) grid.insertBefore(t.el, grid.children[i] || null);
+      t.name.textContent = name; t.name.title = name;
+      t.status.className = 'pres ' + st[0]; clear(t.status); append(t.status, [h('i'), st[1]]);
+      t.use.textContent = Math.round(c.cpu) + '% · ' + memText(c.mem);
+      t.show.hidden = !c.userId || (c.window !== 'hidden' && c.window !== 'minimized');
+      t.ph.textContent = spot ? 'In spotlight' : c.window === 'visible' ? '' : st[1];
+      if (spot) t.btn.setAttribute('aria-current', 'true'); else t.btn.removeAttribute('aria-current');
+      t.btn.setAttribute('aria-label', 'Spotlight ' + name + ', ' + st[1]);
+    });
+    Object.keys(LV.tiles).forEach(function (pid) { if (!alive[pid]) { LV.tiles[pid].el.remove(); delete LV.tiles[pid]; } });
+
+    var sub = $('#live-sub'), small = !!(LV.spot && LV.small);
+    sub.textContent = small ? "Roblox can't be smaller than " + LV.small.w + ' x ' + LV.small.h + ', so it covers part of this window.'
+      : plural(cs.length, 'client', 'clients') + (cs.length ? ' · click a tile to play it' : '');
+    sub.classList.toggle('warn', small);
+    $('#live-empty').hidden = cs.length > 0;
+    $('#live-stage').hidden = !cs.length;
+    $('#live-slot').hidden = !LV.spot;
+    $('#live-back').hidden = !LV.spot;
+    document.body.classList.toggle('spotting', !!LV.spot);
+    scheduleLayout();
+  }
+
+  // Physical pixels relative to the WebView.
+  function box(left, top, right, bottom) {
+    var k = window.devicePixelRatio || 1, x = Math.round(left * k), y = Math.round(top * k);
+    return { x: x, y: y, w: Math.max(0, Math.round(right * k) - x), h: Math.max(0, Math.round(bottom * k) - y) };
+  }
+  function boxOf(el) { var r = el.getBoundingClientRect(); return box(r.left, r.top, r.right, r.bottom); }
+
+  function liveLayout() {
+    var l = { suspended: false, clip: box(0, 0, 0, 0), tiles: [], spot: null };
+    if (S.view !== 'live') return l;
+    var area = { left: 0, top: $('#titlebar').getBoundingClientRect().bottom, right: window.innerWidth, bottom: window.innerHeight };
+    if (LV.spot) { // the small tiles scroll inside their own column
+      var g = $('#live-grid').getBoundingClientRect();
+      area = { left: Math.max(area.left, g.left), top: Math.max(area.top, g.top), right: Math.min(area.right, g.right), bottom: Math.min(area.bottom, g.bottom) };
+      l.spot = boxOf($('#live-slot-area')); l.spot.pid = LV.spot; l.spot.focus = LV.focus;
+    }
+    l.suspended = !overlay.hidden || !ndOverlay.hidden;
+    l.clip = box(area.left, area.top, area.right, area.bottom);
+    CL.clients.forEach(function (c) {
+      var t = LV.tiles[c.pid];
+      if (!t || c.pid === LV.spot || l.tiles.length >= 64) return;
+      var b = boxOf(t.ph); b.pid = c.pid; l.tiles.push(b);
+    });
+    return l;
+  }
+
+  function sendLayout() {
+    cancelAnimationFrame(LV.frame); LV.frame = 0;
+    if (S.view !== 'live' && !LV.sent) return; // never shown, or already told the app it is gone
+    var l = liveLayout(), json = JSON.stringify(l);
+    if (json === LV.sent) return;
+    LV.sent = S.view === 'live' ? json : '';
+    call('liveLayout', l).catch(function () { LV.sent = ' '; });
+  }
+  function scheduleLayout() { if (!LV.frame) LV.frame = requestAnimationFrame(sendLayout); }
+
+  function wireLive() {
+    $('#live-back').addEventListener('click', function () { LV.spot = 0; renderLive(); sendLayout(); });
+    document.addEventListener('scroll', scheduleLayout, true);
+    window.addEventListener('resize', scheduleLayout);
+    var sizes = new ResizeObserver(scheduleLayout); // sidebar toggle, window size
+    sizes.observe($('#view-live')); sizes.observe($('#live-grid'));
+    var modals = new MutationObserver(sendLayout); // every dialog, present and future, shows one of these two
+    [overlay, $('#dlg-overlay')].forEach(function (el) { modals.observe(el, { attributes: true, attributeFilter: ['hidden'] }); });
   }
 
   // ---------- dialogs ----------
@@ -807,7 +918,7 @@
     if (name === 'accounts') {
       S.accounts = d.accounts; S.hide = d.hide;
       Object.keys(S.selected).forEach(function (id) { if (!byId(Number(id))) delete S.selected[id]; });
-      renderAccounts(); renderLaunch(); renderBackupScope(); renderNav();
+      renderAccounts(); renderLaunch(); renderBackupScope(); renderNav(); renderLive();
       if (S.profiles.length) loadProfiles(); // group sizes and removed accounts change the counts
     } else if (name === 'clients') { CL = d; paintClients(); }
     else if (name === 'multi') { if (S.settings) { S.settings.multiState = d.state; renderNav(); } }
@@ -816,6 +927,11 @@
     else if (name === 'importProgress' && imp) { imp.done = d.done; renderImportProgress(currentAddBody()); }
     else if (name === 'importItem' && imp) { imp.results.push(d); imp.done = d.line; renderImportProgress(currentAddBody()); }
     else if (name === 'winState') winIcons(d.maximized);
+    else if (name === 'liveState') { LV.hung = d.hung; LV.small = d.small; renderLive(); }
+    else if (name === 'liveSpot') {
+      if (d.pid && !d.message) spotlight(d.pid); // the user brought that window up outside the page
+      else { LV.spot = d.pid; if (d.message) toast(d.message, true); LV.sent = ' '; renderLive(); }
+    }
     else if (name === 'dialog') { call('dialogShown', { id: d.id }).catch(function () {}); nd.queue.push(d); ndShow(); }
     else if (name === 'dialogClose') { nd.queue = nd.queue.filter(function (q) { return q.id !== d.id; }); if (nd.cur && nd.cur.id === d.id) ndFinish(); }
     else if (name === 'missingAssets') { if (dialogOpen()) missQueue.push(d); else openMissing(d); }
@@ -2067,6 +2183,7 @@
 
   // ---------- start ----------
   wire();
+  wireLive();
   showView('accounts');
 
   if (!wv) { toast('Open this page inside Roblox Account Manager.', true); return; }

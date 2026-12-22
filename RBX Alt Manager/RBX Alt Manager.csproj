@@ -395,6 +395,8 @@
     <Compile Include="Classes\LaunchProfiles.cs" />
     <Compile Include="Classes\ClientLogic.cs" />
     <Compile Include="Classes\ClientTracker.cs" />
+    <Compile Include="Classes\LiveLogic.cs" />
+    <Compile Include="Classes\LiveWall.cs" />
     <Compile Include="Classes\MultiRoblox.cs" />
     <Compile Include="Classes\ServerHistory.cs" />
     <Compile Include="Classes\ServerLogic.cs" />

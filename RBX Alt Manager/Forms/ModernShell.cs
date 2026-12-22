@@ -42,7 +42,7 @@ namespace RBX_Alt_Manager.Forms
         // The page has loaded and is talking to the bridge: in-page dialogs (Dialogs.cs) can be shown.
         public bool PageReady => Ready && !IsDisposed && Bridge != null && Bridge.PageSeen;
 
-        private static readonly Size NormalSize = new Size(1360, 840), NormalMin = new Size(1000, 640);
+        private static readonly Size NormalSize = new Size(1360, 840), NormalMin = new Size(1120, 680); // large enough to cover a parked Roblox window (LiveLogic.Park)
 
         // True while the unlock screen is up: a small fixed-size window that cannot be maximized or resized. Nothing about it is saved (the main window has no saved bounds).
         private bool Compact;
@@ -103,8 +103,17 @@ namespace RBX_Alt_Manager.Forms
 
         public bool Maximized => WindowState == FormWindowState.Maximized;
 
+        // For LiveWall: the control the page's coordinates are relative to, and the window messages WinForms has no event for.
+        public const int WM_ENABLE = 0x000A, WM_WINDOWPOSCHANGED = 0x0047, WM_SYSCOMMAND = 0x0112, SC_MINIMIZE = 0xF020;
+        public Control Surface => View;
+        public event Action<int, IntPtr> WindowMessage;
+
         // Window buttons of the page's title bar (ModernBridge validates the command).
-        public void Minimize() => WindowState = FormWindowState.Minimized;
+        public void Minimize()
+        {
+            WindowMessage?.Invoke(WM_SYSCOMMAND, (IntPtr)SC_MINIMIZE); // this way in raises no system command of its own
+            WindowState = FormWindowState.Minimized;
+        }
 
         public void ToggleMaximize() { if (!Compact) WindowState = Maximized ? FormWindowState.Normal : FormWindowState.Maximized; }
 
@@ -126,7 +135,7 @@ namespace RBX_Alt_Manager.Forms
 
         // ---- frameless window ----
 
-        private const int WM_WINDOWPOSCHANGED = 0x0047, WM_NCCALCSIZE = 0x0083, WM_NCHITTEST = 0x0084;
+        private const int WM_NCCALCSIZE = 0x0083, WM_NCHITTEST = 0x0084;
         private const int HTCLIENT = 1, HTLEFT = 10, HTRIGHT = 11, HTTOP = 12, HTTOPLEFT = 13, HTTOPRIGHT = 14, HTBOTTOM = 15, HTBOTTOMLEFT = 16, HTBOTTOMRIGHT = 17;
         private const uint MONITOR_DEFAULTTONEAREST = 2;
 
@@ -160,6 +169,8 @@ namespace RBX_Alt_Manager.Forms
 
         protected override void WndProc(ref Message m)
         {
+            if (m.Msg == WM_SYSCOMMAND) WindowMessage?.Invoke(m.Msg, m.WParam); // before it is carried out
+
             if (m.Msg == WM_NCCALCSIZE && m.WParam != IntPtr.Zero)
             {
                 // No caption and no visible frame: the client area is the whole window. A maximized window would overhang the screen by the
@@ -190,10 +201,14 @@ namespace RBX_Alt_Manager.Forms
 
                 if (WindowState == FormWindowState.Normal) NormalBounds = Bounds;
 
+                WindowMessage?.Invoke(m.Msg, m.WParam);
+
                 return;
             }
 
             base.WndProc(ref m);
+
+            if (m.Msg == WM_ENABLE) WindowMessage?.Invoke(m.Msg, m.WParam);
 
             // The sizing edges: the whole client area is the page, so the resize zones are worked out here.
             if (m.Msg == WM_NCHITTEST && m.Result == (IntPtr)HTCLIENT && WindowState == FormWindowState.Normal && !Compact)
@@ -347,7 +362,7 @@ namespace RBX_Alt_Manager.Forms
         // Closing the window closes the app: AccountManager does the real shutdown (and may veto it), then tells us to go.
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            if (!Quitting && e.CloseReason == CloseReason.UserClosing)
+            if (!Quitting && (e.CloseReason == CloseReason.UserClosing || e.CloseReason == CloseReason.TaskManagerClosing)) // the second is any other program's close request
             {
                 e.Cancel = true;
                 AccountManager.Instance?.Close();

@@ -76,6 +76,7 @@ namespace RBX_Alt_Manager.Classes
         private readonly CoreWebView2 Core;
         private readonly ModernShell Shell;
         private readonly System.Windows.Forms.Timer Debounce = new System.Windows.Forms.Timer { Interval = 100 };
+        private readonly LiveWall Wall;
         private CancellationTokenSource ImportCts;
         private bool BrowserLoginOpen;
         private string RestorePath;
@@ -91,7 +92,14 @@ namespace RBX_Alt_Manager.Classes
             this.Shell = Shell;
 
             Core.WebMessageReceived += OnMessage;
-            Core.ProcessFailed += (s, e) => PageSeen = false;
+            Wall = new LiveWall(Shell, Push);
+            Core.ProcessFailed += (s, e) =>
+            {
+                PageSeen = false;
+
+                // only when the page itself is gone: a helper process (GPU...) restarts on its own and the page would not send its layout again
+                if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited || e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) Wall.Release();
+            };
             AccountManager.AccountsChanged += OnAccountsChanged;
             AccountManager.StatusChanged += OnStatus;
             Runner.Changed += Snapshot => Push("launchRun", Snapshot);
@@ -112,6 +120,7 @@ namespace RBX_Alt_Manager.Classes
             if (Disposed) return;
 
             Disposed = true;
+            Wall.Dispose(); // puts every parked and spotlight window back where it was
 
             AccountManager.AccountsChanged -= OnAccountsChanged;
             AccountManager.StatusChanged -= OnStatus;

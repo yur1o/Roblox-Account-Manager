@@ -53,6 +53,7 @@
       <div class="brand-name">Account<br>Manager</div>
     </div>
     <button class="navbtn active" data-nav="accounts" aria-current="page"><span class="dot"></span>Accounts<span class="count" id="nav-count"></span></button>
+    <button class="navbtn" data-nav="live"><span class="dot"></span>Live</button>
     <button class="navbtn" data-nav="games"><span class="dot"></span>Servers &amp; Games</button>
     <button class="navbtn" data-nav="activity"><span class="dot"></span>Activity</button>
     <button class="navbtn" data-nav="backups"><span class="dot"></span>Backups</button>
@@ -104,6 +105,22 @@
     <div class="statusbar">
       <span id="status-left" role="status"></span>
       <span class="hint">F5 check · Ctrl D favorite · Del remove · Enter join</span>
+    </div>
+  </main>
+
+  <!-- ===== Live ===== -->
+  <main class="main" id="view-live" data-view="live" aria-label="Live" hidden>
+    <div class="head">
+      <div class="title">
+        <h1>Live</h1>
+        <p class="sub" id="live-sub" role="status"></p>
+      </div>
+      <button class="btn" id="live-back" hidden>Back to wall</button>
+    </div>
+    <div class="empty" id="live-empty" hidden><h2>No Roblox clients running</h2><p>Launch an account and its window shows up here live.</p></div>
+    <div id="live-stage">
+      <div id="live-slot" hidden><div id="live-slot-area"></div></div>
+      <ul id="live-grid"></ul>
     </div>
   </main>
 
