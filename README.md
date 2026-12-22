@@ -66,10 +66,7 @@ This version keeps the original app's features and data files, and adds a new in
 Multi Roblox lets several Roblox clients run at once. It is off by default: turn it on in **Settings**. The sidebar shows its state:
 
 - **Active**: working
-- **Waiting**: Roblox was already open; close every Roblox window, and quit Roblox from the system tray, and it switches to Active
-
-Keep the app open (or minimized) while several clients run: when it closes, Roblox goes back to one client and closes the others.
-
+- **Waiting**: Roblox was already open; close every Roblox window and it switches to Active
 Crash relaunch and auto-rejoin only work while Multi Roblox is active.
 
 ## Warnings
