@@ -67,6 +67,7 @@ Multi Roblox lets several Roblox clients run at once. It is off by default: turn
 
 - **Active**: working
 - **Waiting**: Roblox was already open; close every Roblox window and it switches to Active
+
 Crash relaunch and auto-rejoin only work while Multi Roblox is active.
 
 ## Warnings
