@@ -273,7 +273,7 @@ namespace RBX_Alt_Manager
                 return;
             }
 
-            if (!Utilities.YesNoPrompt("Roblox Account Manager", "Clear saved passwords?", $"{Count} of {AccountsList.Count} accounts have a saved password. They will be deleted from the account file and cannot be recovered from here.", false)) return;
+            if (!Utilities.YesNoPrompt("Roblox Account Manager", "Clear saved passwords?", $"{Count} of {Utilities.Count(AccountsList.Count, "account")} {(Count == 1 ? "has" : "have")} a saved password. Saved passwords are deleted from the account file and cannot be recovered from here.", false)) return;
 
             foreach (Account acc in AccountsList)
                 acc.ClearPassword();
@@ -842,7 +842,7 @@ namespace RBX_Alt_Manager
             {
                 if (AccountsList.Count == 0) return;
 
-                ActivityLog.Write("periodic-check", null, 0, $"{AccountsList.Count} accounts");
+                ActivityLog.Write("periodic-check", null, 0, Utilities.Count(AccountsList.Count, "account"));
                 _ = CheckSessions(AccountsList.ToList());
             };
             SessionCheckTimer.Enabled = General.Get<bool>("PeriodicSessionCheck");
@@ -1590,7 +1590,7 @@ namespace RBX_Alt_Manager
         {
             string Place = PlaceID.Text, Job = JobID.Text;
 
-            JoinAccounts(SelectedList(), ref Place, ref Job, !PlaceTimer.Enabled);
+            if (!JoinAccounts(SelectedList(), ref Place, ref Job, !PlaceTimer.Enabled)) { Dialogs.Show("Enter a game's Place ID or its Roblox link."); return; }
 
             PlaceID.Text = Place;
             if (JobID.Text != Job) JobID.Text = Job;
@@ -1602,22 +1602,18 @@ namespace RBX_Alt_Manager
         // returns false when there is no usable Place ID.
         public bool JoinAccounts(List<Account> Targets, ref string PlaceText, ref string JobText, bool RememberGame = true)
         {
-            Match IDMatch = Regex.Match(PlaceText, @"\/games\/(\d+)[\/|\?]?"); // idiotproofing
-
-            if (PlaceText.Contains("privateServerLinkCode") && IDMatch.Success)
-                JobText = PlaceText;
-
             string Typed = PlaceText;
-            Game G = RecentGames?.FirstOrDefault(RG => RG?.Details?.filteredName == Typed);
+            Game G = RecentGames?.FirstOrDefault(RG => RG?.Details?.filteredName == Typed); // the classic box suggests recent games by name
+            long PlaceId = G != null ? G.Details.placeId : LaunchPlanner.ParsePlace(PlaceText);
 
-            if (G != null)
-                PlaceText = G.Details.placeId.ToString();
+            if (PlaceId <= 0) return false;
+            if (LaunchPlanner.HasPrivateCode(PlaceText)) JobText = PlaceText;
 
-            PlaceText = IDMatch.Success ? IDMatch.Groups[1].Value : Regex.Replace(PlaceText, "[^0-9]", "");
+            JobText = LaunchPlanner.PrivateLink(JobText) ?? JobText;
+
+            PlaceText = PlaceId.ToString();
 
             bool VIPServer = JobText.Length > 4 && JobText.Substring(0, 4) == "VIP:";
-
-            if (!long.TryParse(PlaceText, out long PlaceId) || PlaceId <= 0) return false;
 
             if (RememberGame)
                 this.RememberGame(PlaceId);
@@ -2492,10 +2488,12 @@ namespace RBX_Alt_Manager
             SetTags(Selected, Input.Split(','));
         }
 
-        // Replaces the tags of every target: trimmed, empty ones dropped, case-insensitive duplicates merged.
+        // Replaces the tags of every target: trimmed, empty ones dropped, case-insensitive duplicates merged. A tag other accounts already have keeps their spelling.
         public void SetTags(List<Account> Targets, IEnumerable<string> NewTags)
         {
-            List<string> Tags = NewTags.Select(t => t.Trim()).Where(t => t.Length > 0).GroupBy(t => t, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
+            Dictionary<string, string> Known = AccountsList.Except(Targets).SelectMany(a => a.Tags ?? new List<string>()).GroupBy(t => t, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.GroupBy(t => t).OrderByDescending(s => s.Count()).First().Key, StringComparer.OrdinalIgnoreCase);
+            List<string> Tags = NewTags.Select(t => t.Trim()).Where(t => t.Length > 0).Select(t => Known.TryGetValue(t, out string Spelling) ? Spelling : t).GroupBy(t => t, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
 
             foreach (Account a in Targets) a.Tags = new List<string>(Tags);
 
@@ -2579,7 +2577,7 @@ namespace RBX_Alt_Manager
         {
             int N = AccountsList.Count(a => a.SessionStatus == Account.SessionExpired);
 
-            if (N > 0) SetStatus($"{N} account(s) need a new login");
+            if (N > 0) SetStatus($"{Utilities.Count(N, "account")} {(N == 1 ? "needs" : "need")} a new login");
         }
 
         // ---- Backup / restore ----
@@ -2666,9 +2664,9 @@ namespace RBX_Alt_Manager
                 }
             }
 
-            ActivityLog.Write("backup-created", null, 0, $"{Chosen.Count} accounts");
-            Webhook.Event(WebhookLogic.Backup, null, $"Backup finished: {Chosen.Count} accounts.");
-            SetStatus($"Backed up {Chosen.Count} account(s)");
+            ActivityLog.Write("backup-created", null, 0, Utilities.Count(Chosen.Count, "account"));
+            Webhook.Event(WebhookLogic.Backup, null, $"Backup finished: {Utilities.Count(Chosen.Count, "account")}.");
+            SetStatus($"Backed up {Utilities.Count(Chosen.Count, "account")}");
 
             return (true, null);
         }
@@ -2721,7 +2719,7 @@ namespace RBX_Alt_Manager
 
             if (Duplicates > 0 && Policy == RestorePolicy.Ask)
             {
-                DialogResult Choice = Dialogs.Show($"{Duplicates} of the {Backup.Count} accounts in this backup are already saved.\n\nYes = Replace all of them with the backup's version\nNo = Skip all of them (keep what you have)\nCancel = stop, nothing changes", "Restore Backup", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                DialogResult Choice = Dialogs.Show($"{Duplicates} of the {Utilities.Count(Backup.Count, "account")} in this backup {(Duplicates == 1 ? "is" : "are")} already saved.\n\nYes = Replace all of them with the backup's version\nNo = Skip all of them (keep what you have)\nCancel = stop, nothing changes", "Restore Backup", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
 
                 if (Choice == DialogResult.Cancel) return new RestoreResult { Cancelled = true };
 

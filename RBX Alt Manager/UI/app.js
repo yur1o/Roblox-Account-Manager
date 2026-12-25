@@ -151,7 +151,7 @@
     if (f === 'fav' && !a.favorite) return false;
     if (f === 'expired' && a.sessionStatus !== 'Expired') return false;
     if (f === 'ingame' && !inGame(a)) return false;
-    if (tags.length && !(a.tags || []).some(function (t) { return S.tags[t]; })) return false;
+    if (tags.length && !(a.tags || []).some(function (t) { return S.tags[t.toLowerCase()]; })) return false;
     var q = S.query.trim().toLowerCase();
     if (!q) return true;
     var hay = [a.username, a.alias, a.description, a.group].concat(a.tags || []).concat((a.customFields || []).map(function (f) { return f.value; }));
@@ -196,8 +196,11 @@
 
   // The Tags and View menus are fixed elements (an open menu survives a redraw); only their contents are updated.
   function renderMenus() {
-    var tags = Object.create(null);
-    S.accounts.forEach(function (a) { (a.tags || []).forEach(function (t) { tags[t] = (tags[t] || 0) + 1; }); });
+    var tags = Object.create(null), shown = Object.create(null); // farm and Farm are one tag
+    S.accounts.forEach(function (a) {
+      var seen = Object.create(null);
+      (a.tags || []).forEach(function (t) { var k = t.toLowerCase(); if (!seen[k]) tags[k] = (tags[k] || 0) + 1; seen[k] = true; shown[k] = shown[k] || t; });
+    });
     var names = Object.keys(tags).sort(), list = $('#tag-list');
     Object.keys(S.tags).forEach(function (t) { if (!tags[t]) delete S.tags[t]; });
     clear(list);
@@ -205,11 +208,11 @@
       list.appendChild(h('label', null, h('input', { type: 'checkbox', checked: !!S.tags[t], data: { fk: 'tag:' + t }, on: { change: function (e) {
         if (e.target.checked) S.tags[t] = true; else delete S.tags[t];
         renderAccounts();
-      } } }), h('span', { class: 'tn', text: t, title: t }), h('span', { class: 'dim', text: String(tags[t]) })));
+      } } }), h('span', { class: 'tn', text: shown[t], title: shown[t] }), h('span', { class: 'dim', text: String(tags[t]) })));
     });
     if (!names.length) list.appendChild(h('p', { class: 'cf-empty', text: 'No tags yet' }));
     var picked = Object.keys(S.tags).sort();
-    $('#tags-label').textContent = picked.length ? 'Tags: ' + picked[0] + (picked.length > 1 ? ' +' + (picked.length - 1) : '') : 'Tags';
+    $('#tags-label').textContent = picked.length ? 'Tags: ' + shown[picked[0]] + (picked.length > 1 ? ' +' + (picked.length - 1) : '') : 'Tags';
     $('#btn-tags').classList.toggle('on', !!picked.length);
     $('#tags-clear').disabled = !picked.length;
 
@@ -482,7 +485,7 @@
     var v = S.accounts.filter(function (a) { return a.sessionStatus === 'Valid'; }).length;
     var x = S.accounts.filter(function (a) { return a.sessionStatus === 'Expired'; }).length;
     if (v + x === 0) { el.textContent = 'No sessions checked yet. Press F5 to check the selected accounts.'; return; }
-    el.appendChild(h('i', { class: 'sdot' })); el.appendChild(document.createTextNode('Checked ' + (v + x) + ' sessions: ' + v + ' valid, ' + x + ' expired'));
+    el.appendChild(h('i', { class: 'sdot' })); el.appendChild(document.createTextNode('Checked ' + plural(v + x, 'session', 'sessions') + ': ' + v + ' valid, ' + x + ' expired'));
   }
 
   // ---------- rendering: launch panel ----------
@@ -723,7 +726,7 @@
   function renderBackupScope() {
     var n = selIds().length;
     var sc = $('#scope-sel'), all = $('#scope-all');
-    all.textContent = 'All ' + plural(S.accounts.length, 'account', 'accounts');
+    all.textContent = (S.accounts.length === 1 ? '' : 'All ') + plural(S.accounts.length, 'account', 'accounts');
     sc.textContent = n + ' selected';
     sc.disabled = n === 0;
     if (n === 0 && S.scope === 'selected') S.scope = 'all';
@@ -1151,7 +1154,7 @@
     var ids = selIds(), n = ids.length, many = n > 1 && n <= 50 && !(S.settings || {}).asyncJoin; // a launch run takes 50 accounts and has its own pace
     place = String(place).trim();
     if (!ids.length) { toast('Select an account on the Accounts page first.', true); return; }
-    if (!place) { toast("Enter a game's Place ID.", true); return; }
+    if (!parseId(place)) { toast(PLACE_BAD, true); return; }
     if (many && S.run && S.run.active) { toast(RUN_BUSY, true); return; }
     guardLaunch(ids).then(function (yes) {
       if (!yes) return;
@@ -1360,6 +1363,7 @@
     place.addEventListener('input', function () { if (plan) start.disabled = !!plan.error || !plan.entries.length || !place.value.trim(); });
     start.addEventListener('click', function () {
       var o = readOpts(conc, delay); if (typeof o === 'string') { err.textContent = o; return; }
+      if (!parseId(place.value)) { err.textContent = PLACE_BAD; return; }
       start.disabled = true; err.textContent = '';
       call('launchStart', { userIds: ids, placeId: place.value, jobId: job.value, concurrency: o.concurrency, delaySeconds: o.delaySeconds, skipRunning: skip.checked }).then(function (r) {
         S.run = r.run; S.cancelling = false; closeDialog(); renderRun(); renderProfiles(); toast('Launch run started.');
@@ -1373,8 +1377,8 @@
       h('div', { class: 'pgrid' }, h('label', { class: 'lbl-col' }, 'Place ID', place), h('label', { class: 'lbl-col' }, 'Job ID (optional)', job)),
       h('div', { class: 'pgrid' }, concL, delayL),
       h('label', { class: 'chk' }, skip, 'Skip accounts that are already in game'),
-      sum, tbl, expired, skipped, how, note, err,
-      h('div', { class: 'dfoot' }, h('button', { class: 'btn btn-quiet', on: { click: closeDialog } }, 'Cancel'), turnOn, start)));
+      sum, tbl, expired, skipped, how, note,
+      h('div', { class: 'dfoot' }, err, h('button', { class: 'btn btn-quiet', on: { click: closeDialog } }, 'Cancel'), turnOn, start)));
     refresh();
   }
 
@@ -1474,13 +1478,13 @@
       err.textContent = '';
       var pid = parseId(place.value), o = readOpts(conc, delay);
       if (!name.value.trim()) { err.textContent = 'Enter a name.'; return; }
-      if (!pid) { err.textContent = "Enter a game's Place ID."; return; }
+      if (!pid) { err.textContent = PLACE_BAD; return; }
       if (typeof o === 'string') { err.textContent = o; return; }
       var target = { type: type };
       if (type === 'group') target.group = gsel.value;
       else { target.userIds = $$('input[data-uid]', list).filter(function (c) { return c.checked; }).map(function (c) { return Number(c.dataset.uid); }); if (!target.userIds.length) { err.textContent = 'Choose at least one account.'; return; } }
       save.disabled = true;
-      call('profileSave', { id: p ? p.id : undefined, name: name.value, placeId: pid, jobId: job.value, target: target, options: { concurrency: o.concurrency, delaySeconds: o.delaySeconds, skipRunning: skip.checked } }).then(function (r) {
+      call('profileSave', { id: p ? p.id : undefined, name: name.value, placeId: pid, jobId: /privateServerLinkCode/i.test(place.value) ? place.value.trim() : job.value, target: target, options: { concurrency: o.concurrency, delaySeconds: o.delaySeconds, skipRunning: skip.checked } }).then(function (r) {
         S.profiles = r.profiles; renderProfiles(); closeDialog(); toast('Profile saved.');
       }).catch(function (e) { err.textContent = e.message; save.disabled = false; });
     });
@@ -1499,7 +1503,7 @@
       targetBox,
       h('div', { class: 'pgrid' }, concL, delayL),
       h('label', { class: 'chk' }, skip, 'Skip accounts that are already in game'),
-      err, h('div', { class: 'dfoot' }, del, h('button', { class: 'btn btn-quiet', on: { click: closeDialog } }, 'Cancel'), save)));
+      h('div', { class: 'dfoot' }, err, del, h('button', { class: 'btn btn-quiet', on: { click: closeDialog } }, 'Cancel'), save)));
     sync();
   }
 
@@ -1577,11 +1581,13 @@
   };
   var TABS = [['servers', 'Servers'], ['games', 'Games'], ['favorites', 'Favorites'], ['places', 'Places']];
 
+  // a number or a Roblox game link, like LaunchPlanner.ParsePlace; 0 when it is neither
+  var PLACE_BAD = "Enter a game's Place ID or its Roblox link.";
   function parseId(v) {
     v = String(v || '').trim();
-    var m = /\/games\/(\d+)/.exec(v); if (m) v = m[1];
-    if (!/^\d{1,15}$/.test(v)) return 0;
-    var n = Number(v); return n > 0 ? n : 0;
+    if (/privateServerLinkCode/i.test(v) && !/[?&]privateServerLinkCode=[\w-]{1,64}(?:[&#\s]|$)/i.test(v)) return 0; // a broken private link must not become a public launch
+    var m = /^(?:https?:\/\/)?(?:[\w-]+\.)*roblox\.com\/(?:[\w-]+\/)?games\/(\d+)(?:[\/?#]|$)/i.exec(v) || /^(?:(?:https?:\/\/)?(?:[\w-]+\.)*roblox\.com\/|roblox:).*?\bplaceId=(\d+)(?:[&#]|$)/i.exec(v) || /^(\d+)$/.exec(v);
+    var n = m ? Number(m[1]) : 0; return n <= 9007199254740991 ? n : 0;
   }
   function actorId() { var a = selIds(); return a.length ? a[0] : null; }
   function needActor() { var id = actorId(); if (id === null) toast('Choose accounts first.', true); return id; }
@@ -1700,7 +1706,7 @@
         h('td', null, h('div', { class: 'acts', on: { click: function (e) { e.stopPropagation(); } } }, // the buttons don't pick the row
           h('button', { class: 'btn btn-sm' + (other && pub ? '' : ' go'), data: { join: '' }, on: { click: function () { joinServer(s); } } }, other && pub ? 'Set' : 'Join'),
           moreMenu(pub ? 'server ' + s.id : s.name || 'private server', [
-            ['Use in the launch panel', function () { usePlace(parseId($('#sv-place').value) || listedPlace(), s.jobId); }]
+            ['Use in the launch panel', function () { usePlace(svPlace(), s.jobId); }]
           ].concat(pub ? [
             [s.block === 'blacklisted' ? 'Allow this server again' : 'Block this server', function () { blockServer(s, s.block !== 'blacklisted'); }],
             ['Copy the Job ID', function () { copy(s.id, 'the Job ID'); }],
@@ -1764,11 +1770,14 @@
     });
   }
 
+  // the Advanced box may be empty, but not wrong
+  function otherBad() { var v = $('#sv-other').value.trim(), bad = v && !parseId(v); if (bad) toast(PLACE_BAD, true); return bad; }
   function loadServers() {
     var sv = G.sv;
     if (sv.busy || sv.finding) { cancelServers(); return; }
+    if (otherBad()) return;
     var main = parseId($('#sv-place').value), place = listedPlace();
-    if (!place) { toast("Enter a game's Place ID first.", true); return; }
+    if (!place) { toast(PLACE_BAD, true); return; }
     if (main) setPlace(main);
     sv.run++; sv.servers = []; sv.loaded = true; sv.error = ''; sv.note = ''; sv.more = null; sv.sel = null; sv.listed = place; sv.busy = true; sv.vipBusy = false;
     renderServers();
@@ -1806,14 +1815,15 @@
   }
 
   function joinServer(s) {
+    if (otherBad()) return;
     var other = parseId($('#sv-other').value);
     if (other && s.type !== 'VIP') {
       var id = needActor(); if (id === null) return;
-      call('serverSet', { userId: id, placeId: other, jobId: s.id }).then(function () { toast('Server set for the next teleport.'); }).catch(fail);
+      call('serverSet', { userId: id, placeId: svPlace(), jobId: s.id }).then(function () { toast('Server set for the next teleport.'); }).catch(fail);
       return;
     }
     if (other) { toast("Private servers can't be set for another place.", true); return; }
-    joinPlace(parseId($('#sv-place').value) || listedPlace(), s.jobId);
+    joinPlace(svPlace(), s.jobId); // the place these servers belong to, not what the box says now
   }
 
   function loadRegions(list, from) {
@@ -1828,8 +1838,9 @@
   }
 
   function findPlayer() {
+    if (otherBad()) return;
     var sv = G.sv, name = $('#sv-user').value.trim(), place = listedPlace();
-    if (!place) { toast("Enter a game's Place ID first.", true); return; }
+    if (!place) { toast(PLACE_BAD, true); return; }
     if (!name) { toast('Enter the username to look for.', true); return; }
     call('serversFindPlayer', { username: name, placeId: place }).then(function () {
       sv.run++; sv.servers = []; sv.loaded = true; sv.error = ''; sv.note = ''; sv.more = null; sv.listed = place; sv.busy = false; sv.finding = true; sv.findText = 'looking up ' + name + '…'; renderServers();
@@ -1947,13 +1958,15 @@
     });
   }
   function loadFavIds() {
-    call('favoritesList').then(function (r) { G.fv.items = r.favorites; paintFavs(); }).catch(function () {});
+    return call('favoritesList').then(function (r) { G.fv.items = r.favorites; paintFavs(); }).catch(function () {});
   }
-  function toggleFav(g) {
+  var favQueue = Promise.resolve(); // one at a time: a removal moves the places of the others
+  function toggleFav(g) { favQueue = favQueue.then(function () { return doToggleFav(g); }); }
+  function doToggleFav(g) {
     var f = favOf(g.placeId);
     var done = f ? call('favoriteRemove', { index: f.index, placeId: f.placeId }).then(function (r) { G.fv.items = r.favorites; toast('Removed from favorites.'); })
       : call('favoriteAdd', { placeId: g.placeId, name: g.name || 'Game' }).then(function (r) { G.fv.items = r.list.favorites; toast(r.added ? 'Added to favorites.' : 'Already in your favorites.'); });
-    done.then(paintFavs).catch(function (e) { fail(e); loadFavIds(); });
+    return done.then(paintFavs).catch(function (e) { fail(e); return loadFavIds(); });
   }
 
   // ----- games tab -----
@@ -2032,7 +2045,7 @@
   }
   function listPlaces() {
     var place = parseId($('#un-place').value), un = G.un;
-    if (!place) { toast("Enter a game's Place ID first.", true); return; }
+    if (!place) { toast(PLACE_BAD, true); return; }
     if (un.loading) return;
     var args = { placeId: place }, a = actorId(); if (a !== null) args.userId = a;
     un.loading = true; un.error = ''; un.places = null; renderUniverse();

@@ -92,8 +92,12 @@ namespace RBX_Alt_Manager.Classes
 
         private static string Clip(string S) => S.Length <= MaxChars ? S : S.Substring(0, MaxChars - 3) + "...";
 
-        public static string DailyText(int Accounts, int Valid, int Expired, int Launches, int Crashes, int Rejoins) =>
-            $"Daily summary: {Accounts} accounts ({Valid} valid, {Expired} expired). Today: {Launches} launches, {Crashes} crashes, {Rejoins} auto-rejoins.";
+        public static string DailyText(int Accounts, int Valid, int Expired, int Launches, int Crashes, int Rejoins)
+        {
+            string N(int V, string One, string End) => V + " " + One + (V == 1 ? string.Empty : End);
+
+            return $"Daily summary: {N(Accounts, "account", "s")} ({Valid} valid, {Expired} expired). Today: {N(Launches, "launch", "es")}, {N(Crashes, "crash", "es")}, {N(Rejoins, "auto-rejoin", "s")}.";
+        }
 
         // Seconds to wait after a failed send: Discord's own retry_after for 429, otherwise a short growing pause.
         public static double RetryDelay(int Attempt, double? RetryAfter) => RetryAfter.HasValue ? Math.Min(Math.Max(RetryAfter.Value, 0), MaxRetryAfterSeconds) : Math.Min(5 * Attempt, 30);
@@ -143,7 +147,7 @@ namespace RBX_Alt_Manager.Classes
 
             Is(RetryDelay(1, 3.5) == 3.5 && RetryDelay(1, 9999) == MaxRetryAfterSeconds && RetryDelay(2, null) == 10 && RetryDelay(9, null) == 30, "retry delay");
             Is(!Drop(2) && Drop(3), "drop after three failures");
-            Is(DailyText(5, 3, 2, 10, 1, 0).Contains("5 accounts (3 valid, 2 expired)"), "daily text");
+            Is(DailyText(5, 3, 2, 10, 1, 0) == "Daily summary: 5 accounts (3 valid, 2 expired). Today: 10 launches, 1 crash, 0 auto-rejoins.", "daily text");
         }
     }
 }

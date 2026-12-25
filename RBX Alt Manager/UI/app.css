@@ -577,6 +577,8 @@ dl.keys dd { margin: 0; font-size: 14px; }
 .checklist label:hover { background: var(--row-sel); }
 .checklist input { flex: 0 0 auto; width: 16px; height: 16px; accent-color: var(--text); }
 .dfoot .spacer { margin-right: auto; }
+.dfoot .formerr { flex: 1 0 100%; } /* stays in view with the buttons */
+.dfoot .formerr:empty { min-height: 0; margin-top: -8px; }
 
 /* running clients: table columns, unlinked-client bar, details box */
 .pres.warn { color: var(--warn); } .pres.warn i { background: var(--warn); }

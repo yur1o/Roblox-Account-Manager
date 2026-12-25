@@ -328,7 +328,7 @@ namespace RBX_Alt_Manager.Classes
                     List<Account> Targets = NonEmpty(Accounts(A));
                     string Place = Str(A, "placeId", 500, true), Job = Str(A, "jobId", 1000) ?? string.Empty;
 
-                    if (!AM.JoinAccounts(Targets, ref Place, ref Job)) throw new BridgeException("Enter a game's Place ID.");
+                    if (!AM.JoinAccounts(Targets, ref Place, ref Job)) throw new BridgeException("Enter a game's Place ID or its Roblox link.");
 
                     AM.PlaceText = Place; // saved with the other settings when the app closes
                     AccountManager.General.Set("SavedPlaceId", Place);

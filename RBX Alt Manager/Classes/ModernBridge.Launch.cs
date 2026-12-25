@@ -122,15 +122,12 @@ namespace RBX_Alt_Manager.Classes
         // Same normalising as the Join button (a /games/ link in the place box, a "VIP:" code or private server link in the job box), but strict about what is left.
         private static void ParseTarget(string PlaceText, string JobText, out long Place, out string Job, out bool Vip)
         {
-            Match Link = Regex.Match(PlaceText, @"\/games\/(\d+)[\/|\?]?");
+            Place = LaunchPlanner.ParsePlace(PlaceText);
 
-            if (PlaceText.Contains("privateServerLinkCode") && Link.Success) JobText = PlaceText;
+            if (Place == 0) throw new BridgeException("Enter a game's Place ID or its Roblox link.");
+            if (LaunchPlanner.HasPrivateCode(PlaceText)) JobText = PlaceText;
 
-            string Digits = Link.Success ? Link.Groups[1].Value : Regex.Replace(PlaceText, "[^0-9]", "");
-
-            if (!long.TryParse(Digits, out Place) || Place <= 0 || Place > 9007199254740991L) throw new BridgeException("Enter a game's Place ID.");
-
-            JobText = JobText.Trim();
+            JobText = LaunchPlanner.PrivateLink(JobText) ?? JobText.Trim();
             Vip = JobText.StartsWith("VIP:", StringComparison.Ordinal) && JobText.Length > 4;
             Job = Vip ? JobText.Substring(4) : JobText;
 
@@ -205,6 +202,7 @@ namespace RBX_Alt_Manager.Classes
             long Place = ModernBridge.Id(A, "placeId");
 
             string JobText = (Str(A, "jobId", 500) ?? string.Empty).Trim();
+            JobText = LaunchPlanner.PrivateLink(JobText) ?? JobText;
 
             ParseTarget(Place.ToString(), JobText, out _, out _, out _); // validates the server text the same way a launch will
 

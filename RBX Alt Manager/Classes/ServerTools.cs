@@ -39,11 +39,8 @@ namespace RBX_Alt_Manager.Classes
 
             lock (SaveLock)
             {
-                Logger.Info($"Removing {Items.Count(x => x.Details == null)} favorite games because they have no GameDetails available!");
-
-                Items.RemoveAll(f => f.Details == null); // Past favorite games' GameDetails are cached anyways so no need to worry about this
-
-                File.WriteAllText(FileName, JsonConvert.SerializeObject(Items));
+                // One that is still loading is saved by its Place ID; its details load again at the next start
+                File.WriteAllText(FileName, JsonConvert.SerializeObject(Items.ToArray().Where(f => f.Details != null || f.PlaceID > 0)));
             }
         }
 

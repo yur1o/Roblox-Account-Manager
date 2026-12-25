@@ -24,6 +24,9 @@ using System.Windows.Forms;
 
 public static class Utilities
 {
+    // "1 account", "2 accounts"
+    public static string Count(int N, string One) => N + " " + One + (N == 1 ? string.Empty : "s");
+
     // Roblox clients are started either with classic flags (-t ticket -j script -b tracker) or, since the newer launcher, with a roblox-player: URI (...+gameinfo:...+browsertrackerid:N+...)
     public static bool IsLaunchedClient(string CommandLine) =>
         !string.IsNullOrEmpty(CommandLine) && !CommandLine.StartsWith("\\??\\") && (CommandLine.Contains("-t ") || CommandLine.Contains("-j ") || CommandLine.Contains("roblox-player:"));

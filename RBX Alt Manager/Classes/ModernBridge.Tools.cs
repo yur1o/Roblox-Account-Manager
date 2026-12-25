@@ -486,7 +486,7 @@ namespace RBX_Alt_Manager.Classes
 
         private static object AddFavorite(FavoriteGame Game)
         {
-            // Roblox details arrive a moment later; only then can the entry be saved (entries without details are dropped on save, as in the classic window).
+            // Saved at once, and again when Roblox's details arrive
             _ = Task.Run(async () =>
             {
                 for (int i = 0; i < 90 && Game.Details == null; i++) await Task.Delay(1000);
@@ -495,6 +495,8 @@ namespace RBX_Alt_Manager.Classes
             });
 
             bool Added = FavoritesStore.Add(Game);
+
+            if (Added) FavoritesStore.Save();
 
             return new { added = Added, list = FavoritesDto() };
         }

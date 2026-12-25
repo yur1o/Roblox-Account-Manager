@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 
 namespace RBX_Alt_Manager.Classes
 {
@@ -157,6 +158,33 @@ namespace RBX_Alt_Manager.Classes
             return Outcome.Error;
         }
 
+        private static readonly Regex PrivateCode = new Regex(@"[?&]privateServerLinkCode=([0-9A-Za-z_\-]{1,64})(?:[&#\s]|$)", RegexOptions.IgnoreCase);
+        public static bool HasPrivateCode(string Text) => Text != null && Text.IndexOf("privateServerLinkCode", StringComparison.OrdinalIgnoreCase) >= 0;
+
+        // A Place ID or a Roblox game link; 0 when it is neither.
+        public static long ParsePlace(string Text)
+        {
+            Text = (Text ?? string.Empty).Trim();
+
+            Match M = Regex.Match(Text, @"^(?:https?://)?(?:[\w-]+\.)*roblox\.com/(?:[\w-]+/)?games/(\d+)(?:[/?#]|$)", RegexOptions.IgnoreCase);
+
+            if (!M.Success) M = Regex.Match(Text, @"^(?:(?:https?://)?(?:[\w-]+\.)*roblox\.com/|roblox:).*?\bplaceId=(\d+)(?:[&#]|$)", RegexOptions.IgnoreCase);
+            if (!M.Success) M = Regex.Match(Text, @"^([0-9]+)$");
+
+            if (HasPrivateCode(Text) && !PrivateCode.IsMatch(Text)) return 0; // a broken private link must not become a public launch
+
+            return M.Success && long.TryParse(M.Groups[1].Value, out long Place) && Place <= 9007199254740991L ? Place : 0;
+        }
+
+        // The clean form of a private server link, or null when the text has no readable private server code.
+        public static string PrivateLink(string Text)
+        {
+            long Place = ParsePlace(Text);
+            Match M = PrivateCode.Match(Text ?? string.Empty);
+
+            return Place > 0 && M.Success ? $"https://www.roblox.com/games/{Place}/?privateServerLinkCode={M.Groups[1].Value}" : null;
+        }
+
         // JoinServer's text for the modern window: no "ERROR:", and no token wording when the token request itself failed (the reason is then on the second line).
         public static string Reason(string Result)
         {
@@ -255,6 +283,10 @@ namespace RBX_Alt_Manager.Classes
             Assert(Classify("ERROR: Account Session Expired, re-add the account or try again. (Invalid X-CSRF-Token)\nCouldn't reach Roblox (network error or timeout).") == Outcome.Error, "classify network");
             Assert(Classify("ERROR: Invalid Authentication Ticket, re-add the account") == Outcome.AccountProblem, "classify ticket");
             Assert(Reason("ERROR: Account Session Expired, re-add the account or try again. (Invalid X-CSRF-Token)\nCouldn't reach Roblox (network error or timeout).") == "Couldn't reach Roblox (network error or timeout)." && Reason("ERROR: Failed to launch: boom") == "Failed to launch: boom", "modern wording");
+            foreach (string Good in new[] { "920587237", " 920587237 ", "https://www.roblox.com/games/920587237/Adopt-Me", "roblox.com/games/920587237", "https://www.roblox.com/de/games/920587237?privateServerLinkCode=1", "https://www.roblox.com/games/start?placeId=920587237&x=1", "roblox://placeId=920587237" }) Assert(ParsePlace(Good) == 920587237, "place " + Good);
+            foreach (string Bad in new[] { null, "", "0", "-5", "abc1", "1.5", "12 34", "920587237abc", "99999999999999999999", "https://www.roblox.com/games/5?privateServerLinkCode=", "https://www.roblox.com/games/5?privateserverlinkcode=1.", "https://evil.example/games/5", "https://evilroblox.com/games/5", "https://evil.example/?u=roblox.com/games/5" }) Assert(ParsePlace(Bad) == 0, "not a place " + Bad);
+            foreach (string Good in new[] { "https://www.roblox.com/games/5/A-Game?privateServerLinkCode=1a-_", "roblox.com/games/5?privateServerLinkCode=1a-_", "https://web.roblox.com/de/games/5/x?a=1&privateServerLinkCode=1a-_&foo=1#x", "https://www.roblox.com/games/5/A-Game?PRIVATESERVERLINKCODE=1a-_" }) Assert(PrivateLink(Good) == "https://www.roblox.com/games/5/?privateServerLinkCode=1a-_", "private " + Good);
+            foreach (string Bad in new[] { null, "5", "https://www.roblox.com/games/5", "https://www.roblox.com/games/5?privateServerLinkCode=", "https://evil.example/games/5?privateServerLinkCode=1" }) Assert(PrivateLink(Bad) == null, "not private " + Bad);
             Assert(Classify("ERROR: Failed to launch: boom") == Outcome.Error && Classify(null) == Outcome.Error, "classify other");
             Assert(NextPenalty(Outcome.RateLimited, 0) == 30 && NextPenalty(Outcome.RateLimited, 30) == 60 && NextPenalty(Outcome.RateLimited, 200) == MaxDelay, "rate limit backoff doubles to the cap");
             Assert(NextPenalty(Outcome.Error, 0) == 5 && NextPenalty(Outcome.Error, 5) == 10, "error backoff");
