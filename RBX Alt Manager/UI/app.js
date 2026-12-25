@@ -31,13 +31,21 @@
     else el.appendChild(typeof c === 'string' || typeof c === 'number' ? document.createTextNode(String(c)) : c);
   }
   function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); }
-  function svg(path, attrs) {
+  // Lucide icons (ISC licence); size and stroke come from app.css
+  var ICONS = {
+    x: 'M18 6 6 18M6 6l12 12',
+    'chevron-right': 'm9 18 6-6-6-6',
+    'arrow-up': 'm5 12 7-7 7 7M12 19V5',
+    'arrow-down': 'M12 5v14m7-7-7 7-7-7',
+    'triangle-alert': 'm21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3M12 9v4M12 17h.01',
+    ellipsis: 'M11 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0M18 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0M4 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0',
+    star: 'M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z'
+  };
+  function svg(name) {
     var ns = 'http://www.w3.org/2000/svg';
     var s = document.createElementNS(ns, 'svg');
-    s.setAttribute('aria-hidden', 'true'); s.setAttribute('width', '16'); s.setAttribute('height', '16'); s.setAttribute('viewBox', '0 0 24 24');
-    s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '2.5');
-    Object.keys(attrs || {}).forEach(function (k) { s.setAttribute(k, attrs[k]); });
-    var p = document.createElementNS(ns, 'path'); p.setAttribute('d', path); s.appendChild(p);
+    s.setAttribute('aria-hidden', 'true'); s.setAttribute('viewBox', '0 0 24 24');
+    var p = document.createElementNS(ns, 'path'); p.setAttribute('d', ICONS[name]); s.appendChild(p);
     return s;
   }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
@@ -85,7 +93,6 @@
   function byId(id) { for (var i = 0; i < S.accounts.length; i++) if (S.accounts[i].userId === id) return S.accounts[i]; return null; }
   function label(a) { return a.alias || a.username || 'Hidden account'; }
   function initial(a) { var t = (a.alias || a.username || '?').trim(); return (t.charAt(0) || '?').toUpperCase(); }
-  function palette(a) { return 'av' + (a.userId % 4); }
 
   // Errors and toasts with an action stay 10 seconds; every toast waits while it is hovered or focused.
   var toastTimer = null, toastLeft = 0, toastAt = 0;
@@ -97,7 +104,7 @@
     var hide = function () { pauseToast(); t.hidden = true; };
     append(t, [h('span', { class: 'tx', text: text, title: text }), // title: the live view cuts long ones off
       action ? h('button', { type: 'button', on: { click: function () { hide(); action.run(); } } }, action.label) : null,
-      isErr ? h('button', { type: 'button', class: 'x', 'aria-label': 'Close', on: { click: hide } }, svg('M6 6l12 12M18 6 6 18')) : null]);
+      isErr ? h('button', { type: 'button', class: 'x', 'aria-label': 'Close', on: { click: hide } }, svg('x')) : null]);
     t.hidden = false;
     pauseToast();
     toastLeft = isErr || action ? 10000 : 3500;
@@ -181,8 +188,8 @@
     $('#btn-tray').hidden = !(st.multiRoblox && st.multiState === 'waiting');
   }
 
-  function chip(text, key, extra) {
-    return h('button', { class: 'chip ' + (extra || ''), 'aria-pressed': S.filter === key ? 'true' : 'false', data: { fk: 'chip:' + key }, on: { click: function () { S.filter = key; renderAccounts(); } } }, text);
+  function chip(text, key) {
+    return h('button', { class: 'chip', 'aria-pressed': S.filter === key ? 'true' : 'false', data: { fk: 'chip:' + key }, on: { click: function () { S.filter = key; renderAccounts(); } } }, text);
   }
 
   function showExpired() { S.filter = 'expired'; S.tags = Object.create(null); S.query = ''; $('#search').value = ''; renderAccounts(); }
@@ -200,7 +207,7 @@
         renderAccounts();
       } } }), h('span', { class: 'tn', text: t, title: t }), h('span', { class: 'dim', text: String(tags[t]) })));
     });
-    if (!names.length) list.appendChild(h('p', { class: 'cf-empty', text: 'No tags yet.' }));
+    if (!names.length) list.appendChild(h('p', { class: 'cf-empty', text: 'No tags yet' }));
     var picked = Object.keys(S.tags).sort();
     $('#tags-label').textContent = picked.length ? 'Tags: ' + picked[0] + (picked.length > 1 ? ' +' + (picked.length - 1) : '') : 'Tags';
     $('#btn-tags').classList.toggle('on', !!picked.length);
@@ -230,8 +237,8 @@
 
     var chips = $('#chips'); clear(chips);
     chips.appendChild(chip('All ' + total, 'all'));
-    chips.appendChild(chip('★ Favorites ' + favs, 'fav'));
-    chips.appendChild(chip('Expired ' + expired, 'expired', 'warn'));
+    chips.appendChild(chip([svg('star'), 'Favorites ' + favs], 'fav'));
+    chips.appendChild(chip('Expired ' + expired, 'expired'));
     chips.appendChild(chip('In game ' + ingame, 'ingame'));
     renderMenus();
 
@@ -252,7 +259,7 @@
     } else if (vis.length === 0) {
       root.appendChild(h('div', { class: 'empty' },
         h('h2', { text: 'No accounts match' }),
-        h('p', { text: 'Nothing fits the current search or filter.' }),
+        h('p', { text: 'Nothing fits the current search or filter' }),
         h('div', { class: 'row' }, h('button', { class: 'btn', on: { click: function () { S.query = ''; $('#search').value = ''; S.filter = 'all'; S.tags = Object.create(null); renderAccounts(); } } }, 'Clear search and filters'))));
     } else {
       root.appendChild(accountTable(vis));
@@ -304,6 +311,7 @@
       if (a && old) old.replaceWith(statCell(a));
     });
     renderClientBar(); renderClientBox(); renderLive();
+    $('.tb-dot').classList.toggle('on', CL.clients.length > 0); // the app's light: a game is running
   }
 
   function renderClientBar() {
@@ -327,8 +335,8 @@
     });
     openDialog(h('div', { class: 'dialog', role: 'dialog', 'aria-label': 'Link Roblox clients' },
       h('div', { class: 'dhead' }, h('div', null, h('h1', { text: 'Unlinked clients' }), h('p', { class: 'dsub', text: 'These were not started by this app, or their account could not be told apart. Link one to see its usage and control its window.' })),
-        h('button', { class: 'icon-btn', 'aria-label': 'Close', on: { click: closeDialog } }, svg('M6 6l12 12M18 6 6 18'))),
-      h('div', { class: 'stack' }, rows.length ? rows : h('p', { class: 'dsub', text: 'Nothing to link right now.' })),
+        h('button', { class: 'icon-btn', 'aria-label': 'Close', on: { click: closeDialog } }, svg('x'))),
+      h('div', { class: 'stack' }, rows.length ? rows : h('p', { class: 'dsub', text: 'Nothing to link right now' })),
       h('div', { class: 'dfoot' }, h('button', { class: 'btn btn-quiet', on: { click: closeDialog } }, 'Close'))));
   }
 
@@ -362,7 +370,7 @@
     var run = ids.filter(function (id) { return clientsOf(id).length; });
     var mk = function (action, text) { return h('button', { class: 'btn', disabled: !run.length, on: { click: function () { closeDialog(); doWindow(run, action); } } }, text); };
     openDialog(h('div', { class: 'dialog narrow', role: 'dialog', 'aria-label': 'Windows' },
-      h('div', null, h('h2', { text: 'Windows of ' + plural(ids.length, 'account', 'accounts') }), h('p', { class: 'dsub', text: run.length ? plural(run.length, 'account has', 'accounts have') + ' a running client. Windows never take focus.' : 'None of the selected accounts has a running client.' })),
+      h('div', null, h('h2', { text: 'Windows of ' + plural(ids.length, 'account', 'accounts') }), h('p', { class: 'dsub', text: run.length ? plural(run.length, 'account has', 'accounts have') + ' a running client. Windows never take focus.' : 'None of the selected accounts has a running client' })),
       h('div', { class: 'grid2' }, mk('hide', 'Hide'), mk('show', 'Show'), mk('minimize', 'Minimize'), mk('restore', 'Restore')),
       h('div', { class: 'dfoot' }, h('button', { class: 'btn btn-quiet', on: { click: closeDialog } }, 'Close'))));
   }
@@ -380,7 +388,7 @@
       h('th', { scope: 'col', class: 'c-acct', text: 'Account' }),
       st ? h('th', { scope: 'col', class: 'c-stat', text: 'Status' }) : null,
       h('th', { scope: 'col', class: 'c-sess', text: 'Session' }), h('th', { scope: 'col', class: 'c-last', text: 'Last used' }),
-      sp ? h('th', { scope: 'col', class: 'c-prio', 'aria-sort': bp ? 'descending' : null }, h('button', { class: 'sortbtn', data: { fk: 'sort-prio' }, 'aria-pressed': bp ? 'true' : 'false', title: 'Launch priority. Click to list the highest first', on: { click: function () { setSetting('sortPriority', !bp); } } }, 'Prio' + (bp ? ' ▼' : ''))) : null,
+      sp ? h('th', { scope: 'col', class: 'c-prio', 'aria-sort': bp ? 'descending' : null }, h('button', { class: 'sortbtn', data: { fk: 'sort-prio' }, 'aria-pressed': bp ? 'true' : 'false', title: 'Launch priority. Click to list the highest first', on: { click: function () { setSetting('sortPriority', !bp); } } }, 'Priority', bp ? svg('arrow-down') : null)) : null,
       cc ? h('th', { scope: 'col', class: 'c-cust', title: cc, text: cc }) : null);
     var table = h('table', { class: 't acc' }, h('thead', null, head));
     groups(vis).forEach(function (g) {
@@ -402,7 +410,7 @@
       if (open) S.collapsed[g.key] = true; else delete S.collapsed[g.key];
       try { localStorage.setItem('collapsed', JSON.stringify(Object.keys(S.collapsed))); } catch (e) { }
       renderAccounts();
-    } } }, svg('m9 6 6 6-6 6', { width: 14, height: 14 }), h('span', { class: 'gn', text: g.title, title: g.title }), h('span', { class: 'dim', text: String(g.items.length) }));
+    } } }, svg('chevron-right'), h('span', { class: 'gn', text: g.title, title: g.title }), h('span', { class: 'dim', text: String(g.items.length) }));
     // empty cells rather than colspan: columns that CSS hides on narrow windows then stay hidden here too
     var rest = [st && 'c-stat', 'c-sess', 'c-last', sp && 'c-prio', cc && 'c-cust'].filter(Boolean).map(function (c) { return h('td', { class: c }); });
     return h('tr', { class: 'grp' }, h('td', { class: 'c-sel' }, all), h('th', { scope: 'rowgroup' }, chev), rest);
@@ -411,10 +419,10 @@
   function accountRow(a, st, sp, cc) {
     var on = !!S.selected[a.userId];
     var star = h('button', { class: 'starbtn' + (a.favorite ? ' on' : ''), tabindex: '-1', data: { fk: 'star:' + a.userId }, 'aria-label': a.favorite ? 'Remove ' + label(a) + ' from favorites' : 'Add ' + label(a) + ' to favorites', 'aria-pressed': a.favorite ? 'true' : 'false',
-      on: { click: function (e) { e.stopPropagation(); call('setFavorite', { userIds: [a.userId], value: !a.favorite }).catch(fail); } } }, a.favorite ? '★' : '☆');
+      on: { click: function (e) { e.stopPropagation(); call('setFavorite', { userIds: [a.userId], value: !a.favorite }).catch(fail); } } }, svg('star'));
     var tags = a.tags || [], user = a.alias ? a.username : ''; // username is empty while usernames are hidden
     var btn = h('button', { class: 'rowbtn', tabindex: a.userId === S.roving ? '0' : '-1', 'aria-pressed': on ? 'true' : 'false', data: { id: String(a.userId), fk: 'row:' + a.userId }, on: { click: function (e) { rowClick(a.userId, e); } } },
-      h('span', { class: 'av ' + palette(a), text: initial(a) }),
+      h('span', { class: 'av', text: initial(a) }),
       h('span', { class: 'who' }, h('span', { class: 'nm', title: label(a), text: label(a) }),
         h('span', { class: 'al' }, user ? h('span', { class: 'un', title: user, text: user }) : null,
           tags.slice(0, 3).map(function (t) { return h('span', { class: 'tagpill', text: t }); }),
@@ -422,7 +430,7 @@
     var checked = a.sessionCheckedAt ? 'Checked ' + rel(a.sessionCheckedAt) : 'Not checked yet';
     var sess = a.sessionStatus === 'Expired'
       ? h('button', { type: 'button', class: 'btn btn-warn relog', tabindex: '-1', title: 'This login has expired', on: { click: function (e) { e.stopPropagation(); startBrowserLogin(); } } }, 'Log in again')
-      : h('span', { class: a.sessionStatus === 'Valid' ? 'pill valid' : 'pill', text: a.sessionStatus === 'Valid' ? 'Valid' : 'Unknown', title: checked });
+      : h('span', { class: 'dim', text: a.sessionStatus === 'Valid' ? 'Valid' : 'Unknown', title: checked });
     return h('tr', { class: on ? 'sel' : '', data: { uid: String(a.userId) }, on: { click: function (e) { if (!e.target.closest('button, input')) rowClick(a.userId, e); } } },
       h('td', { class: 'c-sel' }, h('input', { type: 'checkbox', tabindex: '-1', checked: on, data: { cb: String(a.userId), fk: 'cb:' + a.userId }, 'aria-label': 'Select ' + label(a), on: { change: function (e) { toggle(a.userId, e.target.checked); } } })),
       h('th', { scope: 'row', class: 'rowh' }, h('div', { class: 'namecell' }, btn, star)),
@@ -474,7 +482,7 @@
     var v = S.accounts.filter(function (a) { return a.sessionStatus === 'Valid'; }).length;
     var x = S.accounts.filter(function (a) { return a.sessionStatus === 'Expired'; }).length;
     if (v + x === 0) { el.textContent = 'No sessions checked yet. Press F5 to check the selected accounts.'; return; }
-    el.appendChild(h('span', { class: 'ok', text: '●' })); el.appendChild(document.createTextNode(' Checked ' + (v + x) + ' sessions: ' + v + ' valid, ' + x + ' expired'));
+    el.appendChild(h('i', { class: 'sdot' })); el.appendChild(document.createTextNode('Checked ' + (v + x) + ' sessions: ' + v + ' valid, ' + x + ' expired'));
   }
 
   // ---------- rendering: launch panel ----------
@@ -483,7 +491,7 @@
   function renderLaunch() {
     var sel = selAccounts();
     var avs = $('#sel-avs'); clear(avs);
-    sel.slice(0, 2).forEach(function (a) { avs.appendChild(h('span', { class: 'av sm ' + palette(a), text: initial(a) })); });
+    sel.slice(0, 2).forEach(function (a) { avs.appendChild(h('span', { class: 'av sm', text: initial(a) })); });
     $('#sel-title').textContent = sel.length === 0 ? 'No account selected' : sel.length === 1 ? label(sel[0]) : sel.length + ' accounts selected';
     $('#btn-join').disabled = sel.length === 0;
     $('#btn-waves').disabled = sel.length === 0;
@@ -499,7 +507,7 @@
     if (sel.length === 1) {
       var a = sel[0];
       d.hidden = false;
-      $('#details-title').textContent = 'Details · ' + label(a);
+      $('#details-title').textContent = 'Details: ' + label(a);
       $('#relogin').hidden = a.sessionStatus !== 'Expired';
       if (detailsFor !== a.userId || document.activeElement !== $('#alias')) $('#alias').value = a.alias || '';
       if (detailsFor !== a.userId || document.activeElement !== $('#d-tags')) $('#d-tags').value = (a.tags || []).join(', ');
@@ -528,10 +536,10 @@
     $('#web-sub').firstChild.nodeValue = st.webPasswordSet ? 'Password required · port ' : 'No password set (add one below) · port ';
     var enc = st.encryption;
     $('#enc-title').textContent = enc === 'password' ? 'Locked with your password' : enc === 'none' ? 'Not encrypted' : 'Locked to your Windows account';
-    $('#enc-sub').textContent = enc === 'password' ? 'You enter it every time the app starts.' : enc === 'none' ? 'Anyone who can read this folder can read your accounts.' : "Other Windows users on this PC can't read your accounts.";
+    $('#enc-sub').textContent = enc === 'password' ? 'You enter it every time the app starts' : enc === 'none' ? 'Anyone who can read this folder can read your accounts' : "Other Windows users on this PC can't read your accounts";
     var open = enc === 'none', eb = $('#btn-encryption');
     $('#card-security .infobox').classList.toggle('open', open);
-    $('#enc-shackle').setAttribute('d', open ? 'M8 11V7a4 4 0 0 1 7.7-1.5' : 'M8 11V8a4 4 0 0 1 8 0v3');
+    $('#enc-shackle').setAttribute('d', open ? 'M7 11V7a5 5 0 0 1 9.9-1' : 'M7 11V7a5 5 0 0 1 10 0v4');
     eb.classList.toggle('btn-primary', open); eb.textContent = open ? 'Protect my accounts…' : 'Change encryption method…';
     renderExtraSettings(st);
   }
@@ -546,64 +554,64 @@
   // [section, rows]; a row is [key, label, hint, type, extra]. extra.invert: the page reads positive, the stored setting is the opposite.
   var EXTRA = [
     ['launching', [
-      ['launchDelay', 'Launch delay', 'Not used while async launching is on.', 'num', { min: 0, max: 60, unit: 'sec' }],
-      ['asyncJoin', 'Async launching', 'Waits for each account to finish launching, then starts the next one.', 'bool'],
+      ['launchDelay', 'Launch delay', 'Not used while async launching is on', 'num', { min: 0, max: 60, unit: 'sec' }],
+      ['asyncJoin', 'Async launching', 'Waits for each account to finish launching, then starts the next one', 'bool'],
       ['unlockFps', 'Limit frame rate', "Uses Roblox's own maximum frame rate for every account you launch. A lower limit uses less CPU.", 'bool'],
       ['maxFps', 'Maximum FPS', '', 'num', { min: 15, max: 240, unit: 'fps' }],
       ['customClientSettings', 'Use custom ClientAppSettings', 'Choose a JSON file of Roblox settings to use at every launch. Turning it off removes it.', 'bool'],
       ['shuffleLowest', 'Shuffle chooses the lowest server', '', 'bool'],
       ['maxRecentGames', 'Recent games to remember', '', 'num', { min: 1, max: 30, unit: 'games' }],
-      ['regionFormat', 'Server region format', 'Uses ip-api.com fields, for example <city>, <countryCode>.', 'text', { max: 100 }]
+      ['regionFormat', 'Server region format', 'Uses ip-api.com fields, for example <city>, <countryCode>', 'text', { max: 100 }]
     ]],
     ['accounts', [
       ['hideUsernames', 'Hide usernames', '', 'bool'],
-      ['showPresence', 'Show account presence', 'Online / in-game status on each account.', 'bool'],
+      ['showPresence', 'Show account presence', 'Online / in-game status on each account', 'bool'],
       ['presenceRate', 'Presence refresh', '', 'num', { min: 1, max: 9999, unit: 'min' }],
-      ['disableAgingAlert', 'Mark accounts unused for 20+ days', 'Shows a dot next to them.', 'bool', { invert: true }],
-      ['periodicSessionCheck', 'Check all sessions every 6 hours', 'One account at a time, stops if Roblox rate-limits.', 'bool'],
-      ['autoCookieRefresh', 'Auto cookie refresh', 'Signs accounts unused for 20+ days out of every other device.', 'bool', { warn: true }],
+      ['disableAgingAlert', 'Mark accounts unused for 20+ days', 'Shows a dot next to them', 'bool', { invert: true }],
+      ['periodicSessionCheck', 'Check all sessions every 6 hours', 'One account at a time, stops if Roblox rate-limits', 'bool'],
+      ['autoCookieRefresh', 'Auto cookie refresh', 'Signs accounts unused for 20+ days out of every other device', 'bool', { warn: true }],
       ['activityLog', 'Record activity history', '', 'bool']
     ]],
     ['games', [
       ['hideClientCols', 'Show game status and CPU use in the list', '', 'bool', { invert: true }],
       ['autoRelaunch', 'Relaunch after a crash', 'Relaunches a crashed client in the same place. Not after kicks, bans or manual closes. Needs Multi-Roblox.', 'bool'],
       ['relaunchDelay', 'Wait before relaunching', '', 'num', { min: 5, max: 600, unit: 'sec' }],
-      ['relaunchMax', 'Relaunches per account per hour', 'The most this app will relaunch one account in an hour.', 'num', { min: 1, max: 10, unit: '' }],
+      ['relaunchMax', 'Relaunches per account per hour', 'The most this app will relaunch one account in an hour', 'num', { min: 1, max: 10, unit: '' }],
       ['autoRejoin', 'Auto-rejoin on disconnect', 'Rejoins after a lost connection, up to 5 tries (20 a day). Not after kicks or bans. Needs Multi-Roblox.', 'bool', { warn: true }],
-      ['autoPause', 'Pause automatic recovery', 'Stops relaunch and rejoin at once, keeping your settings.', 'bool'],
+      ['autoPause', 'Pause automatic recovery', 'Stops relaunch and rejoin at once, keeping your settings', 'bool'],
       ['hideMultiAlert', 'Tell me at startup when Roblox is already running', '', 'bool', { invert: true }],
-      ['showAllWindows', 'Show all Roblox windows', 'Unhides every hidden or minimized Roblox window.', 'btn', { label: 'Show all', plain: true, done: function (r) { toast(r.shown ? 'Restored ' + plural(r.shown, 'window', 'windows') + '.' : r.failed ? 'No window could be restored.' : 'No Roblox windows found.', !!r.failed && !r.shown); } }]
+      ['showAllWindows', 'Show all Roblox windows', 'Unhides every hidden or minimized Roblox window', 'btn', { label: 'Show all', plain: true, done: function (r) { toast(r.shown ? 'Restored ' + plural(r.shown, 'window', 'windows') + '.' : r.failed ? 'No window could be restored.' : 'No Roblox windows found.', !!r.failed && !r.shown); } }]
     ]],
     ['discord', [
       ['webhookUrl', 'Webhook URL', 'Kept in RAMSettings.ini; only its last 4 characters are shown. Never sends cookies.', 'hook'],
-      ['webhookTest', 'Send a test message', 'Checks that the webhook works.', 'btn', { label: 'Send test', plain: true, needsHook: true, done: function (r) { if (r.ok) toast('Test message sent.'); else toast(r.error || 'The test message could not be sent.', true); } }],
+      ['webhookTest', 'Send a test message', 'Checks that the webhook works', 'btn', { label: 'Send test', plain: true, needsHook: true, done: function (r) { if (r.ok) toast('Test message sent.'); else toast(r.error || 'The test message could not be sent.', true); } }],
       ['webhookExpired', 'Session expired', '', 'bool'],
-      ['webhookCrash', 'Client crashed', 'Several crashes close together are sent as one message.', 'bool'],
-      ['webhookGaveup', 'Automatic recovery gave up', 'The relaunch or rejoin limit was reached.', 'bool'],
-      ['webhookRun', 'Launch run finished', 'A short summary: how many launched, failed or were skipped.', 'bool'],
+      ['webhookCrash', 'Client crashed', 'Several crashes close together are sent as one message', 'bool'],
+      ['webhookGaveup', 'Automatic recovery gave up', 'The relaunch or rejoin limit was reached', 'bool'],
+      ['webhookRun', 'Launch run finished', 'A short summary: how many launched, failed or were skipped', 'bool'],
       ['webhookBackup', 'Backup finished or failed', '', 'bool'],
-      ['webhookDaily', 'Daily summary', 'Accounts, sessions, launches, crashes and rejoins today.', 'bool'],
-      ['webhookHour', 'Daily summary time', 'Hour of the day, 24-hour clock, your local time.', 'num', { min: 0, max: 23, unit: 'h' }]
+      ['webhookDaily', 'Daily summary', 'Accounts, sessions, launches, crashes and rejoins today', 'bool'],
+      ['webhookHour', 'Daily summary time', 'Hour of the day, 24-hour clock, your local time', 'num', { min: 0, max: 23, unit: 'h' }]
     ]],
     ['web', [
-      ['webPort', 'Port', 'Applies after you restart the app.', 'num', { min: 1, max: 65535, unit: '' }],
+      ['webPort', 'Port', 'Applies after you restart the app', 'num', { min: 1, max: 65535, unit: '' }],
       ['webPassword', 'Password', 'Never shown. 6+ letters, numbers or spaces. Applies after restart.', 'pw'],
       ['webEveryRequest', 'Every request requires the password', '', 'bool'],
       ['devMode', 'Developer mode', '', 'bool'],
-      ['allowGetCookie', 'Allow GetCookie', 'Lets other programs read account cookies.', 'bool', { warn: true }],
+      ['allowGetCookie', 'Allow GetCookie', 'Lets other programs read account cookies', 'bool', { warn: true }],
       ['allowGetAccounts', 'Allow GetAccounts', '', 'bool'],
       ['allowLaunch', 'Allow LaunchAccount', '', 'bool'],
-      ['allowEdit', 'Allow account changes', 'Lets other programs edit aliases, descriptions and fields.', 'bool'],
+      ['allowEdit', 'Allow account changes', 'Lets other programs edit aliases, descriptions and fields', 'bool'],
       ['allowExternal', 'Allow external connections', 'Other computers can connect. Needs admin rights and a restart.', 'bool', { warn: true }]
     ]],
     ['appearance', [
-      ['disableImages', 'Load images', 'Turn off to use less memory.', 'bool', { invert: true }]
+      ['disableImages', 'Load images', 'Turn off to use less memory', 'bool', { invert: true }]
     ]],
     ['app', [
       ['checkForUpdates', 'Check for updates', '', 'bool'],
       ['runOnStartup', 'Run on Windows startup', '', 'bool'],
       ['modernUI', 'Use classic window', 'The older desktop window. Applies after you restart the app.', 'bool', { invert: true }],
-      ['forceUpdate', 'Force update', 'Runs the updater now and restarts the app.', 'btn', { label: 'Force update…' }],
+      ['forceUpdate', 'Force update', 'Runs the updater now and restarts the app', 'btn', { label: 'Force update…' }],
       ['accountControl', 'Account Control', 'Needs a third-party script executor. Ban risk.', 'bool', { warn: true, head: 'Advanced' }]
     ]]
   ];
@@ -708,6 +716,7 @@
     if (r && r.settings) { S.settings = r.settings; S.hide = !!r.settings.hideUsernames; }
     if (r && r.note) toast(r.note);
     renderAll();
+    paintPlace(placeShown); // images on or off
   }
 
   // ---------- rendering: backups ----------
@@ -735,18 +744,17 @@
     $('#drop').classList.toggle('has', has);
     $('#rs-pw-wrap').hidden = !has;
     $('#btn-restore').disabled = !has || !$('#rs-pw').value;
-    $('#btn-restore').classList.toggle('quiet', !has || !$('#rs-pw').value);
   }
 
   // ---------- rendering: activity ----------
+  // dot: launches and rejoins accent, problems warn, the rest grey
   var EVENTS = {
-    'launch': ['Launch', 'launches', 'var(--accent)'], 'follow': ['Follow', 'launches', 'var(--accent)'],
-    'session-check': ['Session check', 'sessions', '#4CC9F0'], 'periodic-check': ['Scheduled check', 'sessions', '#4CC9F0'], 'session-expired': ['Session expired', 'sessions', '#FF9F5E'],
-    'added': ['Account added', 'accounts', '#8A91A3'], 'imported': ['Account imported', 'accounts', '#8A91A3'], 'replaced': ['Session replaced', 'accounts', '#8A91A3'], 'removed': ['Account removed', 'accounts', '#8A91A3'], 'cookie-refresh': ['Cookie refresh', 'accounts', '#8A91A3'],
-    'backup-created': ['Backup saved', 'backups', '#7C9CFF'], 'backup-restored': ['Backup restored', 'backups', '#7C9CFF'],
-    'client-exit': ['Client ended', 'clients', '#FF9F5E'], 'disconnect': ['Disconnected', 'clients', '#FF9F5E'], 'relaunch': ['Relaunch', 'clients', 'var(--accent)'], 'rejoin': ['Rejoin', 'clients', 'var(--accent)']
+    'launch': ['Launch', 'launches', 'd-accent'], 'follow': ['Follow', 'launches', 'd-accent'],
+    'session-check': ['Session check', 'sessions'], 'periodic-check': ['Scheduled check', 'sessions'], 'session-expired': ['Session expired', 'sessions', 'd-warn'],
+    'added': ['Account added', 'accounts'], 'imported': ['Account imported', 'accounts'], 'replaced': ['Session replaced', 'accounts'], 'removed': ['Account removed', 'accounts'], 'cookie-refresh': ['Cookie refresh', 'accounts'],
+    'backup-created': ['Backup saved', 'backups'], 'backup-restored': ['Backup restored', 'backups'],
+    'client-exit': ['Client ended', 'clients', 'd-warn'], 'disconnect': ['Disconnected', 'clients', 'd-warn'], 'relaunch': ['Relaunch', 'clients', 'd-accent'], 'rejoin': ['Rejoin', 'clients', 'd-accent']
   };
-  var DOT_CLASS = { 'var(--accent)': 'd-accent', '#4CC9F0': 'd-cyan', '#FF9F5E': 'd-warn', '#8A91A3': 'd-grey', '#7C9CFF': 'd-peri' };
 
   function describe(e) {
     var d = e.detail || '';
@@ -776,18 +784,18 @@
     var rows = S.activity.filter(function (e) { var k = EVENTS[e.event]; return S.actFilter === 'all' || (k && k[1] === S.actFilter); });
     if (!rows.length) {
       wrap.appendChild(h('div', { class: 'empty' }, h('h2', { text: S.actEnabled ? 'Nothing here yet' : 'Activity history is off' }),
-        h('p', { text: S.actEnabled ? 'Launches, session checks, imports and backups will show up here.' : 'Turn on "Record activity history" in Settings to start keeping it.' })));
+        h('p', { text: S.actEnabled ? 'Launches, session checks, imports and backups will show up here' : 'Turn on "Record activity history" in Settings to start keeping it' })));
       return;
     }
     var body = h('tbody');
     rows.forEach(function (e) {
-      var k = EVENTS[e.event] || [e.event, 'other', '#8A91A3'];
+      var k = EVENTS[e.event] || [e.event, 'other'];
       var who = e.user ? e.user : (/^\d+ accounts?/.test(e.detail || '') ? e.detail : '');
       var det = !e.user && /^\d+ accounts?/.test(e.detail || '') ? describe(e) : describe(e);
       if (e.event === 'backup-restored') det = e.detail;
       body.appendChild(h('tr', null,
         h('td', { class: 'timecell', text: dayLabel(e.when) }),
-        h('td', null, h('span', { class: 'ev' }, h('i', { class: DOT_CLASS[k[2]] || 'd-grey' }), k[0])),
+        h('td', null, h('span', { class: 'ev' }, h('i', { class: k[2] }), k[0])),
         h('td', { class: e.user ? '' : 'muted', text: who }),
         h('td', { class: 'detail' }, det)));
     });
@@ -933,9 +941,10 @@
     panel.addEventListener('beforetoggle', function (e) {
       if (e.newState !== 'open') return;
       var r = btn.getBoundingClientRect(), left = Math.max(8, Math.min(r.left, window.innerWidth - 248)); // 240px wide
-      panel.style.left = left + 'px'; panel.style.top = (r.bottom + 4) + 'px';
-      panel.style.maxHeight = (window.innerHeight - r.bottom - 12) + 'px';
-      panel.style.transformOrigin = (left < r.left ? 'right' : 'left') + ' top';
+      var below = window.innerHeight - r.bottom - 12, up = below < 160 && r.top > below; // no room below: open upwards
+      panel.style.left = left + 'px'; panel.style.top = up ? 'auto' : (r.bottom + 4) + 'px'; panel.style.bottom = up ? (window.innerHeight - r.top + 4) + 'px' : 'auto';
+      panel.style.maxHeight = (up ? r.top - 48 : below) + 'px';
+      panel.style.transformOrigin = (left < r.left ? 'right' : 'left') + (up ? ' bottom' : ' top');
     });
     panel.addEventListener('toggle', function (e) { btn.setAttribute('aria-expanded', String(e.newState === 'open')); });
   }
@@ -988,7 +997,7 @@
   function addHeader(body) {
     return h('div', { class: 'dhead' },
       h('div', null, h('h1', { text: 'Add account' }), h('p', { class: 'dsub', text: 'You log in yourself. The app never types passwords or solves captchas.' })),
-      h('button', { class: 'icon-btn', 'aria-label': 'Close', on: { click: closeDialog } }, svg('M6 6l12 12M18 6 6 18')));
+      h('button', { class: 'icon-btn', 'aria-label': 'Close', on: { click: closeDialog } }, svg('x')));
   }
 
   function renderAddChoices(body) {
@@ -996,7 +1005,7 @@
     body.appendChild(addHeader(body));
     body.appendChild(h('div', { class: 'optcards' },
       h('button', { class: 'optcard primary', on: { click: function () { startBrowserLogin(); } } }, h('b', { text: 'Log in with browser' }), h('span', { text: "Opens Roblox's login page. Works with 2-step verification." }), h('kbd', { text: 'Ctrl N' })),
-      h('button', { class: 'optcard', on: { click: function () { renderAddImport(body); } } }, h('b', { text: 'Import cookies' }), h('span', { text: 'Paste saved sessions, one per line, or drop them on the list.' }), h('kbd', { text: 'Ctrl I' }))));
+      h('button', { class: 'optcard', on: { click: function () { renderAddImport(body); } } }, h('b', { text: 'Import cookies' }), h('span', { text: 'Paste saved sessions, one per line, or drop them on the list' }), h('kbd', { text: 'Ctrl I' }))));
   }
 
   function renderAddImport(body, kept) {
@@ -1155,7 +1164,7 @@
   function doJoin() { startJoin($('#place').value, $('#job').value); }
 
   // ---------- the game's name under Place ID ----------
-  var placeNames = {}, placeTimer = null, placeWanted = 0;
+  var placeNames = {}, placeTimer = null, placeWanted = 0, placeShown = null;
   function showPlaceName() {
     var id = parseId($('#place').value);
     placeWanted = id; clearTimeout(placeTimer);
@@ -1169,8 +1178,12 @@
     }, 500);
   }
   function paintPlace(p) {
+    placeShown = p;
     var el = $('#place-title'), img = $('#place-icon'), icon = p && !(S.settings && S.settings.disableImages) && p.icon;
-    el.textContent = el.title = (p && p.name) || '';
+    var name = (p && p.name) || '';
+    el.textContent = el.title = name || (placeWanted ? 'Place ID ' + placeWanted : ''); // its space is kept before the name arrives
+    $('#place-num').textContent = name ? 'Place ID ' + placeWanted : '';
+    $('#place-tile').hidden = !!(S.settings && S.settings.disableImages);
     img.hidden = !icon;
     if (icon) img.src = icon; else img.removeAttribute('src');
   }
@@ -1262,7 +1275,7 @@
       closeDialog();
       call('setGroup', { userIds: ids, name: pick }).catch(fail);
     } } },
-      h('div', null, h('h2', { text: 'Move to group' }), h('p', { class: 'dsub', text: 'Start a new name with a number (for example 1 Main) to sort it; the number is hidden.' })),
+      h('div', null, h('h2', { text: 'Move to group' }), h('p', { class: 'dsub', text: 'Start a new name with a number (for example 1 Main) to sort it; the number is hidden' })),
       list, name, err,
       h('div', { class: 'dfoot' }, h('button', { type: 'button', class: 'btn btn-quiet', on: { click: closeDialog } }, 'Cancel'), h('button', { type: 'submit', class: 'btn btn-primary' }, 'Move'))));
     var on = $('input:checked', list); if (on) on.focus();
@@ -1298,7 +1311,7 @@
     var sum = h('div', { class: 'plan-sum', role: 'status' }), tbl = h('div'), skipped = h('div', { class: 'pskip' }), note = h('p', { class: 'plan-note bad', role: 'alert' });
     var waves = h('p', { class: 'plan-note' }), how = h('details', { class: 'adv', hidden: true }, h('summary', { text: 'How waves work' }), waves);
     var err = h('div', { class: 'formerr', role: 'alert' });
-    var start = h('button', { class: 'btn btn-primary', disabled: true }, 'Start');
+    var start = h('button', { class: 'btn btn-go', disabled: true }, 'Start');
     var multi = h('div', { class: 'warnbox', role: 'alert', hidden: true });
     var turnOn = h('button', { class: 'btn btn-primary', hidden: true, on: { click: function () { setSetting('multiRoblox', true).then(function () { refresh(); }); } } }, 'Turn on Multi-Roblox');
     var expired = h('p', { class: 'plan-note bad', hidden: true });
@@ -1313,13 +1326,13 @@
       var risk = launchRisk(p.entries.map(function (e) { return e.userId; }));
       multi.hidden = !risk; multi.textContent = risk ? risk.title + '. ' + risk.text : '';
       turnOn.hidden = !(risk && risk.canTurnOn);
-      start.className = 'btn ' + (risk ? 'btn-warn' : 'btn-primary'); start.textContent = risk ? 'Start anyway' : 'Start';
+      start.className = 'btn ' + (risk ? 'btn-warn' : 'btn-go'); start.textContent = risk ? 'Start anyway' : 'Start';
       var old = p.entries.filter(function (e) { return (byId(e.userId) || {}).sessionStatus === 'Expired'; }).length;
-      expired.hidden = !old; expired.textContent = old + (old === 1 ? ' account needs a new login and will probably fail.' : ' accounts need a new login and will probably fail.');
+      expired.hidden = !old; expired.textContent = old + (old === 1 ? ' account needs a new login and will probably fail' : ' accounts need a new login and will probably fail');
       start.disabled = !!p.error || !p.entries.length || !place.value.trim();
       if (p.error) { sum.textContent = ''; return; }
       var eta = p.etaSeconds;
-      sum.textContent = !p.entries.length ? 'Nothing will launch.' : plural(p.entries.length, 'account', 'accounts') + ', ' + plural(p.waveCount, 'wave', 'waves') +
+      sum.textContent = !p.entries.length ? 'Nothing will launch' : plural(p.entries.length, 'account', 'accounts') + ', ' + plural(p.waveCount, 'wave', 'waves') +
         (eta > 0 ? ', about ' + (eta < 60 ? plural(Math.max(1, Math.round(eta)), 'second', 'seconds') : dur(eta)) : '');
       if (p.entries.length) {
         var body = h('tbody');
@@ -1355,7 +1368,7 @@
     openDialog(h('div', { class: 'dialog planner', role: 'dialog', 'aria-label': 'Launch in waves' },
       h('div', { class: 'dhead' },
         h('h1', { text: 'Launch in waves' }),
-        h('button', { class: 'icon-btn', 'aria-label': 'Close', on: { click: closeDialog } }, svg('M6 6l12 12M18 6 6 18'))),
+        h('button', { class: 'icon-btn', 'aria-label': 'Close', on: { click: closeDialog } }, svg('x'))),
       multi,
       h('div', { class: 'pgrid' }, h('label', { class: 'lbl-col' }, 'Place ID', place), h('label', { class: 'lbl-col' }, 'Job ID (optional)', job)),
       h('div', { class: 'pgrid' }, concL, delayL),
@@ -1412,18 +1425,18 @@
   function renderProfiles() {
     var box = $('#profiles'); if (!box) return; clear(box);
     var busy = !!(S.run && S.run.active);
-    if (!S.profiles.length) { box.appendChild(h('div', { class: 'cf-empty', text: 'Save a place, a set of accounts and wave options, then launch it in one click.' })); return; }
+    if (!S.profiles.length) { box.appendChild(h('div', { class: 'cf-empty', text: 'Save a place, a set of accounts and wave options, then launch it in one click' })); return; }
     S.profiles.forEach(function (p) {
       var meta = 'Place ' + p.placeId + ' · ' + (p.target.type === 'group' ? groupTitle(p.target.group) : 'chosen accounts') + ' · ' + plural(p.count, 'account', 'accounts') + (p.missing ? ' (' + p.missing + ' removed)' : '');
       box.appendChild(h('div', { class: 'prow' },
         h('div', { class: 'pi' }, h('b', { text: p.name, title: p.name }), h('span', { text: meta, title: meta })),
-        h('button', { class: 'btn btn-xs btn-primary', disabled: busy || !p.count, title: busy ? 'A launch run is already in progress' : 'Launch this profile now', 'aria-label': 'Launch ' + p.name, on: { click: function () {
+        h('button', { class: 'btn btn-sm btn-go', disabled: busy || !p.count, title: busy ? 'A launch run is already in progress' : 'Launch this profile now', 'aria-label': 'Launch ' + p.name, on: { click: function () {
           var go = function () { call('profileLaunch', { id: p.id }).then(function (r) { S.run = r.run; S.cancelling = false; renderRun(); renderProfiles(); toast(r.missing ? 'Launching. ' + plural(r.missing, 'account', 'accounts') + ' in this profile no longer exist.' : 'Launching ' + p.name + '…'); }).catch(fail); };
           var t = p.target, ids = (t.type === 'group' ? S.accounts.filter(function (a) { return (a.group || 'Default') === t.group; }) : t.userIds.map(byId).filter(Boolean))
             .filter(function (a) { return !(p.options.skipRunning && inGame(a)); }).map(function (a) { return a.userId; });
           guardLaunch(ids).then(function (yes) { if (yes) go(); });
         } } }, 'Launch'),
-        h('button', { class: 'btn btn-xs', 'aria-label': 'Edit ' + p.name, on: { click: function () { openProfile(p); } } }, 'Edit')));
+        h('button', { class: 'btn btn-sm', 'aria-label': 'Edit ' + p.name, on: { click: function () { openProfile(p); } } }, 'Edit')));
     });
   }
 
@@ -1449,7 +1462,7 @@
     function sync() {
       gBtn.setAttribute('aria-pressed', type === 'group' ? 'true' : 'false'); aBtn.setAttribute('aria-pressed', type === 'accounts' ? 'true' : 'false');
       clear(targetBox);
-      if (type === 'group') targetBox.appendChild(h('label', { class: 'lbl-col' }, 'Launch every account in', gsel, h('span', { class: 'hint2', text: 'Accounts added to the group later are included too.' })));
+      if (type === 'group') targetBox.appendChild(h('label', { class: 'lbl-col' }, 'Launch every account in', gsel, h('span', { class: 'hint2', text: 'Accounts added to the group later are included too' })));
       else targetBox.appendChild(list);
     }
     var concL = numField('Clients per wave (1 to 10)', p ? p.options.concurrency : 1, 1, 10, 1), delayL = numField('Delay between waves, seconds', p ? p.options.delaySeconds : defaultDelay(), 0.5, 300, 0.5);
@@ -1479,7 +1492,7 @@
     openDialog(h('div', { class: 'dialog planner', role: 'dialog', 'aria-label': p ? 'Edit profile' : 'New profile' },
       h('div', { class: 'dhead' },
         h('div', null, h('h1', { text: p ? 'Edit profile' : 'New profile' }), h('p', { class: 'dsub', text: 'A saved place, the accounts to launch and how to wave them. No logins are stored in it.' })),
-        h('button', { class: 'icon-btn', 'aria-label': 'Close', on: { click: closeDialog } }, svg('M6 6l12 12M18 6 6 18'))),
+        h('button', { class: 'icon-btn', 'aria-label': 'Close', on: { click: closeDialog } }, svg('x'))),
       h('label', { class: 'lbl-col' }, 'Name', name),
       h('div', { class: 'pgrid' }, h('label', { class: 'lbl-col' }, 'Place ID', place), h('label', { class: 'lbl-col' }, 'Server (optional)', job)),
       h('div', null, h('div', { class: 'lbl' }, 'Accounts'), h('div', { class: 'seg', role: 'group', 'aria-label': 'Which accounts' }, gBtn, aBtn)),
@@ -1503,7 +1516,7 @@
       e.preventDefault(); closeDialog();
       call('setPriority', { userIds: sel.map(function (a) { return a.userId; }), value: Number(pick.value) }).catch(fail);
     } } },
-      h('div', null, h('h2', { text: title }), h('p', { class: 'dsub', text: 'Higher launches first when launching in waves.' })),
+      h('div', null, h('h2', { text: title }), h('p', { class: 'dsub', text: 'Higher launches first when launching in waves' })),
       h('label', { class: 'lbl-col' }, 'Priority', pick),
       h('div', { class: 'dfoot' }, h('button', { type: 'button', class: 'btn btn-quiet', on: { click: closeDialog } }, 'Cancel'), h('button', { type: 'submit', class: 'btn btn-primary' }, 'Save'))));
   }
@@ -1521,7 +1534,7 @@
   function cfRow(name, value) {
     var n = h('input', { class: 'field', maxlength: 30, value: name, placeholder: 'Name', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Field name' });
     var v = h('input', { class: 'field', maxlength: 100, value: value, placeholder: 'Value', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Field value' });
-    var row = h('div', { class: 'cf-row' }, n, v, h('button', { class: 'icon-btn', 'aria-label': 'Remove field', on: { click: function () { row.remove(); saveFields(); } } }, svg('M6 6l12 12M18 6 6 18')));
+    var row = h('div', { class: 'cf-row' }, n, v, h('button', { class: 'icon-btn', 'aria-label': 'Remove field', on: { click: function () { row.remove(); saveFields(); } } }, svg('x')));
     n.addEventListener('change', saveFields); v.addEventListener('change', saveFields);
     return row;
   }
@@ -1594,7 +1607,7 @@
         renderAccounts(); renderLaunch(); renderBackupScope();
       } } }), h('span', { class: 'tn', text: label(a), title: label(a) }), h('span', { class: 'dim', text: status })));
     });
-    if (!rows.length) list.appendChild(h('p', { class: 'cf-empty', text: S.accounts.length ? 'No accounts match.' : 'No accounts yet.' }));
+    if (!rows.length) list.appendChild(h('p', { class: 'cf-empty', text: S.accounts.length ? 'No accounts match' : 'No accounts yet' }));
     if (fk) { var again = $('[data-pick="' + fk + '"]', list); if (again) again.focus({ preventScroll: true }); }
     gateJoins();
   }
@@ -1666,11 +1679,11 @@
     if (sv.busy && !sv.servers.length) { box.appendChild(loadingBox('Asking Roblox for servers…')); return; }
     if (sv.finding && !sv.servers.length) { box.appendChild(loadingBox(sv.findText || 'Searching for the player…')); return; }
     if (!sv.loaded) { box.appendChild(stateBox('No servers loaded', 'Enter a Place ID and press Load servers. Private servers show up too when an account is selected.')); return; }
-    if (!sv.servers.length) { box.appendChild(stateBox('No servers found', sv.error || 'Nobody is playing this place right now, or the Place ID is wrong.', sv.error ? 'err' : '')); return; }
+    if (!sv.servers.length) { box.appendChild(stateBox('No servers found', sv.error || 'Nobody is playing this place right now, or the Place ID is wrong', sv.error ? 'err' : '')); return; }
 
     function th(text, cls, key) {
       return h('th', { scope: 'col', class: cls, 'aria-sort': sv.sort === key ? (sv.dir > 0 ? 'ascending' : 'descending') : null },
-        key ? h('button', { class: 'sortbtn', on: { click: function () { if (sv.sort === key) sv.dir = -sv.dir; else { sv.sort = key; sv.dir = -1; } renderServers(); } } }, text + (sv.sort === key ? (sv.dir > 0 ? ' ▲' : ' ▼') : '')) : text);
+        key ? h('button', { class: 'sortbtn', on: { click: function () { if (sv.sort === key) sv.dir = -sv.dir; else { sv.sort = key; sv.dir = -1; } renderServers(); } } }, text, sv.sort === key ? svg(sv.dir > 0 ? 'arrow-up' : 'arrow-down') : null) : text);
     }
     var other = parseId($('#sv-other').value);
     var list = sortedServers(), shown = list.slice(0, 600), body = h('tbody');
@@ -1678,18 +1691,21 @@
       var pub = s.type !== 'VIP';
       body.appendChild(h('tr', { class: (sv.sel === s.id ? 'pick' : '') + (s.block === 'blacklisted' ? ' blocked' : ''), on: { click: function () { sv.sel = s.id; $$('#sv-body tr.pick').forEach(function (r) { r.classList.remove('pick'); }); this.classList.add('pick'); } } },
         h('td', { class: 'jobcell', title: pub ? s.id : s.name, text: pub ? s.id : (s.name || 'Private server') }),
-        h('td', null, h('span', { class: 'pill' + (pub ? '' : ' valid'), text: pub ? 'Public' : 'VIP' })),
+        h('td', null, h('span', { class: 'pill', text: pub ? 'Public' : 'VIP' })),
         h('td', { text: s.playing + ' / ' + s.maxPlayers }),
         h('td', { class: 'score', title: s.scoreTip || (pub ? '' : 'Private servers are not scored'), text: s.score === null || s.score === undefined ? '' : s.block === 'blacklisted' ? 'Blocked' : s.block === 'full' ? 'Full' : String(s.score) }),
         h('td', { class: 'dim', text: s.ping ? s.ping + ' ms' : '' }),
         h('td', { class: 'dim', text: s.fps ? String(s.fps) : '' }),
         h('td', { class: 'ell', title: s.region || '', text: s.region || '' }),
-        h('td', null, h('div', { class: 'acts' },
-          h('button', { class: 'btn btn-xs btn-primary', data: { join: '' }, on: { click: function (e) { e.stopPropagation(); joinServer(s); } } }, other && pub ? 'Set' : 'Join'),
-          h('button', { class: 'btn btn-xs', title: 'Put this place and server in the launch panel', on: { click: function (e) { e.stopPropagation(); usePlace(parseId($('#sv-place').value) || listedPlace(), s.jobId); } } }, 'Use'),
-          pub ? h('button', { class: 'btn btn-xs', title: s.block === 'blacklisted' ? 'Allow this server again' : 'Never pick this server for this place', on: { click: function (e) { e.stopPropagation(); blockServer(s, s.block !== 'blacklisted'); } } }, s.block === 'blacklisted' ? 'Unblock' : 'Block') : null,
-          pub ? h('button', { class: 'btn btn-xs', title: 'Copy the Job ID', on: { click: function (e) { e.stopPropagation(); copy(s.id, 'the Job ID'); } } }, 'Copy') : null,
-          pub ? h('button', { class: 'btn btn-xs', title: 'Look up the region of this and the next 15 servers', on: { click: function (e) { e.stopPropagation(); loadRegions(shown, i); } } }, 'Region') : null))));
+        h('td', null, h('div', { class: 'acts', on: { click: function (e) { e.stopPropagation(); } } }, // the buttons don't pick the row
+          h('button', { class: 'btn btn-sm' + (other && pub ? '' : ' go'), data: { join: '' }, on: { click: function () { joinServer(s); } } }, other && pub ? 'Set' : 'Join'),
+          moreMenu(pub ? 'server ' + s.id : s.name || 'private server', [
+            ['Use in the launch panel', function () { usePlace(parseId($('#sv-place').value) || listedPlace(), s.jobId); }]
+          ].concat(pub ? [
+            [s.block === 'blacklisted' ? 'Allow this server again' : 'Block this server', function () { blockServer(s, s.block !== 'blacklisted'); }],
+            ['Copy the Job ID', function () { copy(s.id, 'the Job ID'); }],
+            ['Look up regions from here', function () { loadRegions(shown, i); }]
+          ] : []))))));
     });
     box.appendChild(h('div', { class: 'wrap-x' }, h('table', { class: 't' },
       h('thead', null, h('tr', null, th('Job ID', 'c-job'), th('Type', 'c-type'), th('Players', 'c-pl', 'playing'), th('Score', 'c-score', 'score'), th('Ping', 'c-ping', 'ping'), th('FPS', 'c-fps', 'fps'), th('Region', 'c-reg'), th('', 'c-act'))), body)));
@@ -1725,7 +1741,7 @@
       var list = h('div', { class: 'bl-list' });
       function paint() {
         clear(list);
-        if (!G.sv.black.length) { list.appendChild(h('p', { class: 'dsub', text: 'Nothing is blacklisted for place ' + place + '.' })); return; }
+        if (!G.sv.black.length) { list.appendChild(h('p', { class: 'dsub', text: 'Nothing is blacklisted for place ' + place })); return; }
         G.sv.black.forEach(function (id) {
           list.appendChild(h('div', { class: 'srow' }, h('span', { class: 'mono', text: id }),
             h('button', { class: 'btn btn-sm', on: { click: function () { call('serverBlacklist', { placeId: place, jobId: id, add: false }).then(function (m) { takeMemory(m); paint(); renderServers(); }).catch(fail); } } }, 'Remove')));
@@ -1733,10 +1749,10 @@
       }
       paint();
       openDialog(h('div', { class: 'dialog', role: 'dialog', 'aria-label': 'Server blacklist' },
-        h('div', null, h('h2', { text: 'Blacklist for place ' + place }), h('p', { class: 'dsub', text: 'These servers are scored 0 and are never picked by Join best server or by the shuffle option.' })),
+        h('div', null, h('h2', { text: 'Blacklist for place ' + place }), h('p', { class: 'dsub', text: 'These servers are scored 0 and are never picked by Join best server or by the shuffle option' })),
         list,
         h('div', { class: 'dfoot' },
-          h('button', { class: 'btn btn-quiet', on: { click: function () { askConfirm({ title: 'Clear the blacklist?', sub: 'All blacklisted servers of place ' + place + ' will be allowed again.', ok: 'Clear' }).then(function (ok) { if (ok) call('serverBlacklistClear', { placeId: place }).then(function (m) { takeMemory(m); renderServers(); toast('Blacklist cleared.'); }).catch(fail); }); } } }, 'Clear all'),
+          h('button', { class: 'btn btn-quiet', on: { click: function () { askConfirm({ title: 'Clear the blacklist?', sub: 'All blacklisted servers of place ' + place + ' will be allowed again', ok: 'Clear' }).then(function (ok) { if (ok) call('serverBlacklistClear', { placeId: place }).then(function (m) { takeMemory(m); renderServers(); toast('Blacklist cleared.'); }).catch(fail); }); } } }, 'Clear all'),
           h('button', { class: 'btn', on: { click: closeDialog } }, 'Close'))));
     }).catch(fail);
   }
@@ -1844,10 +1860,12 @@
       var meta = [h('span', { class: 'mono', text: String(g.placeId) })];
       if (g.players !== undefined) meta.push(' · ' + fmt(g.players) + ' playing');
       if (g.likeRatio !== undefined && g.likeRatio !== null) meta.push(' · ' + g.likeRatio + '% liked');
+      var info = h('span', { class: 'gmeta' }, meta, g.creator ? h('span', null, ' · by ' + g.creator) : null);
+      info.title = info.textContent; // one line, cut off
       grid.appendChild(h('article', { class: 'gcard' },
         h('div', { class: 'gtop' },
-          h('span', { class: 'gimg av' + (g.placeId % 4), data: { kind: 'place', id: String(g.placeId) }, text: (g.name || '?').trim().charAt(0).toUpperCase() }),
-          h('div', { class: 'ginfo' }, h('b', { class: 'gname', title: g.name, text: g.name }), h('span', { class: 'gmeta' }, meta, g.creator ? h('span', null, ' · by ' + g.creator) : null))),
+          h('span', { class: 'gimg', data: { kind: 'place', id: String(g.placeId) }, text: (g.name || '?').trim().charAt(0).toUpperCase() }),
+          h('div', { class: 'ginfo' }, h('b', { class: 'gname', title: g.name, text: g.name }), info)),
         h('div', { class: 'acts' }, actions(g))));
     });
     box.appendChild(grid);
@@ -1875,14 +1893,25 @@
     });
   }
 
-  function gameButtons(g, extra) {
-    var out = [
-      h('button', { class: 'btn btn-xs go', data: { join: '' }, on: { click: function () { joinPlace(g.placeId, ''); } } }, 'Launch'),
-      h('button', { class: 'btn btn-xs', title: 'Put this place in the launch panel', on: { click: function () { usePlace(g.placeId, ''); showView('accounts'); } } }, 'Use'),
-      h('button', { class: 'btn btn-xs favbtn', 'aria-pressed': 'false', data: { fav: String(g.placeId) }, on: { click: function () { toggleFav(g); } } }, '☆ Favorite'),
-      h('button', { class: 'btn btn-xs', on: { click: function () { copyMenu(g); } } }, 'Copy…')
+  // "More" on a card: a small popover; items are [text, run, class]
+  function moreMenu(name, items) {
+    var pop = h('div', { class: 'menu', popover: 'auto', role: 'group', 'aria-label': 'More for ' + name }, items.map(function (i) {
+      return h('button', { type: 'button', class: 'btn btn-quiet mi ' + (i[2] || ''), on: { click: function () { pop.hidePopover(); i[1](); } } }, i[0]);
+    }));
+    var b = h('button', { type: 'button', class: 'btn btn-sm icon', 'aria-label': 'More for ' + name, title: 'More' }, svg('ellipsis'));
+    menu(b, pop);
+    return [b, pop];
+  }
+
+  function gameButtons(g) {
+    return [
+      h('button', { class: 'btn btn-sm go', data: { join: '' }, on: { click: function () { joinPlace(g.placeId, ''); } } }, 'Launch'),
+      h('button', { class: 'btn btn-sm icon favbtn', 'aria-label': 'Favorite', title: 'Favorite', 'aria-pressed': 'false', data: { fav: String(g.placeId) }, on: { click: function () { toggleFav(g); } } }, svg('star')),
+      moreMenu(g.name, [
+        ['Use in the launch panel', function () { usePlace(g.placeId, ''); showView('accounts'); }],
+        ['Copy…', function () { copyMenu(g); }]
+      ])
     ];
-    return out.concat(extra || []);
   }
 
   function copyMenu(g) {
@@ -1914,7 +1943,7 @@
   function paintFavs() {
     $$('[data-fav]').forEach(function (b) {
       var on = !!favOf(Number(b.dataset.fav));
-      b.textContent = on ? '★ Favorited' : '☆ Favorite'; b.setAttribute('aria-pressed', String(on));
+      b.title = on ? 'Favorited' : 'Favorite'; b.setAttribute('aria-label', b.title); b.setAttribute('aria-pressed', String(on));
     });
   }
   function loadFavIds() {
@@ -1940,7 +1969,7 @@
     if (gm.loading) { box.appendChild(loadingBox('Searching Roblox…')); return; }
     if (gm.error) { box.appendChild(stateBox("Couldn't search games", gm.error, 'err', h('button', { class: 'btn', on: { click: function () { searchGames(gm.page); } } }, 'Try again'))); return; }
     if (!gm.games) return;
-    if (!gm.games.length) { box.appendChild(stateBox('No games found', gm.term ? 'Nothing matched "' + gm.term + '". Try a different word.' : 'Roblox returned an empty list.')); return; }
+    if (!gm.games.length) { box.appendChild(stateBox('No games found', gm.term ? 'Nothing matched "' + gm.term + '". Try a different word.' : 'Roblox returned an empty list')); return; }
     gameSet(box, gm.games, gm.list, function (g) { return gameButtons(g); });
   }
   function searchGames(page, fresh) {
@@ -1963,24 +1992,26 @@
     $('#fv-list').setAttribute('aria-pressed', fv.list ? 'true' : 'false');
     if (fv.loading && !fv.items) { box.appendChild(loadingBox('Loading your favorites…')); return; }
     if (fv.error) { box.appendChild(stateBox("Couldn't load favorites", fv.error, 'err', h('button', { class: 'btn', on: { click: loadFavorites } }, 'Try again'))); return; }
-    if (!fv.items || !fv.items.length) { box.appendChild(stateBox('No favorites yet', 'Star a game on the Games tab, or put a place in the launch panel and use "Favorite the game in the launch box".')); return; }
+    if (!fv.items || !fv.items.length) { box.appendChild(stateBox('No favorites yet', 'Star a game on the Games tab, or put a place in the launch panel and use "Favorite the game in the launch box"')); return; }
     gameSet(box, fv.items.map(function (f) { return { placeId: f.placeId, name: f.name, index: f.index, vip: f.vip }; }), fv.list, function (g) {
       var ref = { index: g.index, placeId: g.placeId };
       return [
-        h('button', { class: 'btn btn-xs go', data: { join: '' }, on: { click: function () { call('favoriteUse', ref).then(function (r) { joinPlace(r.placeId, r.jobId); }).catch(fail); } } }, g.vip ? 'Join (VIP)' : 'Launch'),
-        h('button', { class: 'btn btn-xs', title: 'Put this place in the launch panel', on: { click: function () { call('favoriteUse', ref).then(function (r) { usePlace(r.placeId, r.jobId); showView('accounts'); }).catch(fail); } } }, 'Use'),
-        h('button', { class: 'btn btn-xs', on: { click: function () {
-          askText({ title: 'Rename favorite', label: 'Name', value: g.name, max: 100, ok: 'Rename' }).then(function (v) {
-            if (v === null || !v.trim()) return;
-            call('favoriteRename', { index: g.index, placeId: g.placeId, name: v }).then(function (r) { G.fv.items = r.favorites; renderFavorites(); }).catch(fail);
-          });
-        } } }, 'Rename'),
-        h('button', { class: 'btn btn-xs', on: { click: function () { copy(g.placeId, 'the Place ID'); } } }, 'Copy ID'),
-        h('button', { class: 'btn btn-xs btn-warn', on: { click: function () {
-          askConfirm({ title: 'Remove favorite', sub: g.name, ok: 'Remove' }).then(function (yes) {
-            if (yes) call('favoriteRemove', ref).then(function (r) { G.fv.items = r.favorites; renderFavorites(); toast('Removed.'); }).catch(fail);
-          });
-        } } }, 'Remove')
+        h('button', { class: 'btn btn-sm go', data: { join: '' }, on: { click: function () { call('favoriteUse', ref).then(function (r) { joinPlace(r.placeId, r.jobId); }).catch(fail); } } }, g.vip ? 'Join (VIP)' : 'Launch'),
+        moreMenu(g.name, [
+          ['Use in the launch panel', function () { call('favoriteUse', ref).then(function (r) { usePlace(r.placeId, r.jobId); showView('accounts'); }).catch(fail); }],
+          ['Rename', function () {
+            askText({ title: 'Rename favorite', label: 'Name', value: g.name, max: 100, ok: 'Rename' }).then(function (v) {
+              if (v === null || !v.trim()) return;
+              call('favoriteRename', { index: g.index, placeId: g.placeId, name: v }).then(function (r) { G.fv.items = r.favorites; renderFavorites(); }).catch(fail);
+            });
+          }],
+          ['Copy ID', function () { copy(g.placeId, 'the Place ID'); }],
+          ['Remove', function () {
+            askConfirm({ title: 'Remove favorite', sub: g.name, ok: 'Remove' }).then(function (yes) {
+              if (yes) call('favoriteRemove', ref).then(function (r) { G.fv.items = r.favorites; renderFavorites(); toast('Removed.'); }).catch(fail);
+            });
+          }, 'warn']
+        ])
       ];
     });
   }
@@ -1995,8 +2026,8 @@
     var un = G.un, box = $('#un-body'); clear(box);
     if (un.loading) { box.appendChild(loadingBox('Asking Roblox…')); return; }
     if (un.error) { box.appendChild(stateBox("Couldn't load the places", un.error, 'err')); return; }
-    if (!un.places) { box.appendChild(stateBox('No places listed', 'Enter a Place ID to see every place inside that game.')); return; }
-    if (!un.places.length) { box.appendChild(stateBox('No places', 'Roblox lists no places for this game.')); return; }
+    if (!un.places) { box.appendChild(stateBox('No places listed', 'Enter a Place ID to see every place inside that game')); return; }
+    if (!un.places.length) { box.appendChild(stateBox('No places', 'Roblox lists no places for this game')); return; }
     gameSet(box, un.places, false, function (g) { return gameButtons(g); });
   }
   function listPlaces() {
@@ -2022,7 +2053,7 @@
     var user = h('input', { class: 'field', id: 'of-user', maxlength: 50, value: G.of.user, autocomplete: 'off', spellcheck: 'false', on: { keydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); viewOutfits(); } } } });
     openDialog(h('div', { class: 'dialog utils', role: 'dialog', 'aria-label': 'Outfits' },
       h('div', { class: 'dhead' }, h('div', null, h('h1', { text: 'Outfits' }), h('p', { class: 'dsub', text: 'Outfits are worn on ' + label(a) + '.' })),
-        h('button', { class: 'icon-btn', 'aria-label': 'Close', on: { click: closeDialog } }, svg('M6 6l12 12M18 6 6 18'))),
+        h('button', { class: 'icon-btn', 'aria-label': 'Close', on: { click: closeDialog } }, svg('x'))),
       h('div', { class: 'toolbar' }, h('label', { class: 'lbl-col' }, 'Username', user),
         h('button', { class: 'btn btn-primary', on: { click: viewOutfits } }, 'View outfits'),
         h('button', { class: 'btn', on: { click: function () { var id = G.of.acc; closeDialog(); wearCustom(id); } } }, 'Wear custom…')),
@@ -2033,19 +2064,19 @@
     var of = G.of, box = $('#of-body'); if (!box) return; clear(box);
     if (of.loading) { box.appendChild(loadingBox('Loading outfits…')); return; }
     if (of.error) { box.appendChild(stateBox("Couldn't load outfits", of.error, 'err')); return; }
-    if (!of.outfits) { box.appendChild(stateBox('No outfits loaded', 'Enter a username to see their saved outfits.')); return; }
-    if (!of.outfits.length) { box.appendChild(stateBox('No outfits', of.user + ' has no saved outfits (or they are private).')); return; }
+    if (!of.outfits) { box.appendChild(stateBox('No outfits loaded', 'Enter a username to see their saved outfits')); return; }
+    if (!of.outfits.length) { box.appendChild(stateBox('No outfits', of.user + ' has no saved outfits (or they are private)')); return; }
     var grid = h('div', { class: 'ggrid' });
     of.outfits.forEach(function (o) {
       grid.appendChild(h('article', { class: 'gcard' },
         h('div', { class: 'gtop' },
-          h('span', { class: 'gimg av' + (o.id % 4), data: { kind: 'outfit', id: String(o.id) }, text: (o.name || '?').trim().charAt(0).toUpperCase() }),
+          h('span', { class: 'gimg', data: { kind: 'outfit', id: String(o.id) }, text: (o.name || '?').trim().charAt(0).toUpperCase() }),
           h('div', { class: 'ginfo' }, h('b', { class: 'gname', title: o.name, text: o.name }), h('span', { class: 'gmeta', text: 'Outfit ' + o.id }))),
         h('div', { class: 'acts' },
-          h('button', { class: 'btn btn-xs btn-primary', on: { click: function () {
+          h('button', { class: 'btn btn-sm btn-primary', on: { click: function () {
             call('outfitWear', { userId: of.acc, outfitId: o.id }).then(function () { toast('Wearing ' + o.name + '.'); }).catch(fail);
           } } }, 'Wear'),
-          h('button', { class: 'btn btn-xs', on: { click: function () { call('outfitCopy', { outfitId: o.id }).then(function () { toast('Copied the avatar JSON.'); }).catch(fail); } } }, 'Copy JSON'))));
+          h('button', { class: 'btn btn-sm', on: { click: function () { call('outfitCopy', { outfitId: o.id }).then(function () { toast('Copied the avatar JSON.'); }).catch(fail); } } }, 'Copy JSON'))));
     });
     box.appendChild(grid);
     fillThumbs(box);
@@ -2068,7 +2099,7 @@
     });
     openDialog(h('div', { class: 'dialog', role: 'dialog', 'aria-label': 'Wear custom avatar' },
       h('div', { class: 'dhead' }, h('div', null, h('h1', { text: 'Wear custom avatar' }), h('p', { class: 'dsub', text: 'Applies this avatar JSON to ' + label(byId(id) || {}) + '.' })),
-        h('button', { class: 'icon-btn', 'aria-label': 'Close', on: { click: closeDialog } }, svg('M6 6l12 12M18 6 6 18'))),
+        h('button', { class: 'icon-btn', 'aria-label': 'Close', on: { click: closeDialog } }, svg('x'))),
       h('div', { class: 'pastebox stack' }, ta, err),
       h('div', { class: 'dfoot' }, h('button', { class: 'btn btn-quiet', on: { click: closeDialog } }, 'Cancel'), go)));
     ta.focus();
@@ -2077,8 +2108,8 @@
   // ----- watcher -----
   var WATCH = [
     ['enabled', 'Enable Roblox Watcher', "Reads Roblox's handles with the Sysinternals Handle tool. You accept its licence the first time you turn this on.", 'bool'],
-    ['scanInterval', 'Scan interval', 'How often Roblox processes are checked.', 'num', 'seconds', 2, 600],
-    ['readInterval', 'Read interval', "How often Roblox's log files are read.", 'num', 'ms', 50, 3000],
+    ['scanInterval', 'Scan interval', 'How often Roblox processes are checked', 'num', 'seconds', 2, 600],
+    ['readInterval', 'Read interval', "How often Roblox's log files are read", 'num', 'ms', 50, 3000],
     ['verifyDataModel', 'Data model verification', null, 'bool'],
     ['ignoreExisting', 'Ignore existing processes during startup', null, 'bool'],
     ['exitOnBeta', 'Exit if the beta home menu is detected', null, 'bool'],
@@ -2181,7 +2212,7 @@
 
     body.appendChild(h('div', { class: 'dhead' },
       h('div', null, h('h1', { text: 'Account utilities' }), h('p', { class: 'dsub', text: 'Changes are made on ' + who + '.' })),
-      h('button', { class: 'icon-btn', 'aria-label': 'Close', on: { click: closeDialog } }, svg('M6 6l12 12M18 6 6 18'))));
+      h('button', { class: 'icon-btn', 'aria-label': 'Close', on: { click: closeDialog } }, svg('x'))));
 
     body.appendChild(h('div', { class: 'dsec' }, h('h2', { text: 'Profile' }),
       row('Set display name', field('Display name', dn), function (stat) {
@@ -2223,7 +2254,7 @@
     openDialog(body);
   }
 
-  function winIcons(max) { $('#win-max-path').setAttribute('d', max ? 'M8 8V4h12v12h-4M4 8h12v12H4z' : 'M5 5h14v14H5z'); $('#win-max').setAttribute('aria-label', max ? 'Restore' : 'Maximize'); }
+  function winIcons(max) { $('#win-max-path').setAttribute('d', max ? 'M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2zM4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2' : 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z'); $('#win-max').setAttribute('aria-label', max ? 'Restore' : 'Maximize'); }
 
   // ---------- wiring ----------
   function wire() {
@@ -2459,7 +2490,6 @@
   // ---------- app dialogs: the in-page replacement of message boxes (Classes/Dialogs.cs) ----------
   // Text is only ever set as text. C# is waiting for the answer, so every dialog gets one: the cancel button answers on Escape.
   var nd = { queue: [], cur: null, prev: null }, ndOverlay = $('#dlg-overlay'), missQueue = [];
-  var ND_GLYPH = { info: 'i', question: '?', warn: '!', error: '\u00d7' };
 
   function ndShow() {
     if (nd.cur || !nd.queue.length) return;
@@ -2476,7 +2506,7 @@
     });
     var box = h('div', { class: 'dialog narrow', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'nd-t', 'aria-describedby': 'nd-b' },
       h('div', { class: 'ndhead' },
-        d.icon !== 'none' ? h('span', { class: 'ndicon ' + d.icon, 'aria-hidden': 'true', text: ND_GLYPH[d.icon] || 'i' }) : null,
+        d.icon !== 'none' ? h('span', { class: 'ndicon ' + d.icon, 'aria-hidden': 'true' }, d.icon === 'warn' ? svg('triangle-alert') : d.icon === 'error' ? svg('x') : d.icon === 'question' ? '?' : 'i') : null,
         h('div', null, d.heading ? h('div', { class: 'ndcap', text: d.title || 'Roblox Account Manager' }) : null, h('h2', { id: 'nd-t', text: d.heading || d.title || 'Roblox Account Manager' }))),
       d.text ? h('p', { id: 'nd-b', class: 'ndtext', text: d.text }) : null,
       chk ? h('label', { class: 'ndchk' }, chk, d.remember) : null,
@@ -2553,7 +2583,7 @@
     (d.assetIds || []).forEach(function (id) {
       id = Number(id);
       var img = h('div', { class: 'mimg' }), name = h('div', { class: 'mname' }, 'Loading…'), price = h('div', { class: 'mprice' });
-      var buy = h('button', { class: 'btn btn-xs btn-primary', disabled: true }, 'Buy');
+      var buy = h('button', { class: 'btn btn-sm btn-primary', disabled: true }, 'Buy');
       list.appendChild(h('div', { class: 'mrow' }, img, name, price, buy));
       call('assetInfo', { userId: d.userId, assetId: id }).then(function (r) {
         clear(name); name.appendChild(h('a', { href: 'https://www.roblox.com/catalog/' + id + '/-', target: '_blank', rel: 'noopener noreferrer' }, r.name));

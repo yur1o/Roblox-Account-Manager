@@ -315,6 +315,19 @@ namespace RBX_Alt_Manager.Classes
             catch (Exception) { return (null, false, "Roblox sent a game list this app could not read."); }
         }
 
+        // The name of the game a place belongs to, or null. Needs no login.
+        public static async Task<string> GameName(long PlaceId)
+        {
+            RestResponse Resp = await ApisClient.ExecuteAsync(new RestRequest($"universes/v1/places/{PlaceId}/universe"));
+            string Universe = Resp.IsSuccessful ? JObject.Parse(Resp.Content)["universeId"]?.Value<string>() : null;
+
+            if (string.IsNullOrEmpty(Universe)) return null;
+
+            Resp = await ServerList.GamesClient.ExecuteAsync(new RestRequest($"v1/games?universeIds={Universe}"));
+
+            return Resp.IsSuccessful ? JObject.Parse(Resp.Content)["data"]?.FirstOrDefault()?["name"]?.Value<string>() : null;
+        }
+
         // The universe a place belongs to, or null. Needs a valid account. Blocks on the network.
         public static string UniverseIdOf(Account Acc, long PlaceId)
         {

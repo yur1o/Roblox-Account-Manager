@@ -413,19 +413,15 @@ namespace RBX_Alt_Manager.Classes
 
                     if (PlaceId <= 0) throw new BridgeException("Invalid value.");
 
-                    try
-                    {
-                        Game Found = new Game(PlaceId);
+                    Task<string> Naming = ServerTools.GameName(PlaceId), Picture = Batch.GetImage(PlaceId, "PlaceIcon", "150x150"); // neither needs a login
 
-                        await Task.WhenAny(Found.WaitForDetails(), Task.Delay(8000));
+                    try { Name = await Naming; }
+                    catch (Exception x) { Program.Logger.Warn($"Game name lookup failed: {x.GetType().Name}"); }
 
-                        Name = Found.Details?.name;
+                    try { Icon = SafeImage(await Picture); }
+                    catch (Exception x) { Program.Logger.Warn($"Game icon lookup failed: {x.GetType().Name}"); }
 
-                        if (!AccountManager.General.Get<bool>("DisableImages")) Icon = SafeImage(Found.ImageUrl);
-                    }
-                    catch (Exception x) { Program.Logger.Warn($"Place name lookup failed: {x.GetType().Name}"); }
-
-                    return new { placeId = PlaceId, name = string.IsNullOrEmpty(Name) || Name == "Unknown" ? null : Name, icon = Icon };
+                    return new { placeId = PlaceId, name = string.IsNullOrWhiteSpace(Name) ? null : Name, icon = Icon };
                 }
 
                 case "getActivity": return new { enabled = ActivityLog.Enabled, entries = Activity() };
