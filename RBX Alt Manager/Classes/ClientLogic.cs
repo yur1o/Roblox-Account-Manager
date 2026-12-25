@@ -18,6 +18,21 @@ namespace RBX_Alt_Manager.Classes
         public const int RejoinBaseSeconds = 5, RejoinCapSeconds = 300, RejoinMaxPerIncident = 5, RejoinMaxPerDay = 20, IncidentWindowMinutes = 15;
         public const int RelaunchMaxPerHourLimit = 10;
 
+        // ---------- Roblox's own maximum frame rate ----------
+
+        public const int MinFps = 15, MaxFps = 240; // Roblox ignores anything above 240
+        private static readonly Regex FpsCap = new Regex(@"(<int name=""FramerateCap"">)(-?\d+)(</int>)");
+
+        // Null when the settings text has no frame rate entry: it is never added, only changed.
+        public static int? ReadFpsCap(string Xml)
+        {
+            Match M = FpsCap.Match(Xml ?? string.Empty);
+
+            return M.Success && int.TryParse(M.Groups[2].Value, out int V) ? V : (int?)null;
+        }
+
+        public static string WithFpsCap(string Xml, int Cap) => FpsCap.Replace(Xml, M => M.Groups[1].Value + Cap.ToString(CultureInfo.InvariantCulture) + M.Groups[3].Value);
+
         // ---------- binding a process to an account ----------
 
         public class Intent { public long UserId; public DateTime At; public string Tracker; }
@@ -265,6 +280,11 @@ namespace RBX_Alt_Manager.Classes
             Ok(BindProcess(T0.AddSeconds(-1), null, Owners, new[] { I1 }, T0.AddSeconds(5)).Kind == BindKind.Intent, "small clock skew is tolerated");
             Ok(BindProcess(T0.AddSeconds(80), null, Owners, new[] { I1 }, T0.AddSeconds(85)).Kind == BindKind.Orphan, "process started far after the intent");
             Ok(BindProcess(T0, "999", Owners, null, T0).Kind == BindKind.Orphan, "unknown tracker id and no intents");
+
+            // frame rate setting
+            const string Fps = "<a>\n<int name=\"FramerateCap\">-1</int>\n</a>";
+            Ok(ReadFpsCap(Fps) == -1 && ReadFpsCap(WithFpsCap(Fps, 60)) == 60 && WithFpsCap(WithFpsCap(Fps, 60), -1) == Fps, "frame rate cap is changed and restored");
+            Ok(ReadFpsCap("<a/>") == null && ReadFpsCap(null) == null && WithFpsCap("<a/>", 60) == "<a/>", "no frame rate entry: nothing is added");
 
             // exit classification
             ExitKind K(double Life, LogSignal S = LogSignal.None, bool Ours = false, bool Sup = false, bool Rep = false) => ClassifyExit(new ExitFacts { LifetimeSeconds = Life, Signal = S, ClosedByUs = Ours, Superseded = Sup, ReplacedByOtherLaunch = Rep });

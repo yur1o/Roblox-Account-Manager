@@ -83,9 +83,7 @@ namespace RBX_Alt_Manager.Classes
         /// <returns></returns>
         public static async Task<string> GetGameIcon(long PlaceId)
         {
-            if (AccountManager.General.Get<bool>("DisableImages"))
-                return string.Empty;
-
+            // no DisableImages check here: this also loads the game's name, and GetImage / GetAssetImage check it themselves
             lock (PlaceTaskLock)
             {
                 if (CurrentPlaceTask == null || CurrentPlaceTask.IsCompleted || CurrentPlaceTask.IsCanceled)

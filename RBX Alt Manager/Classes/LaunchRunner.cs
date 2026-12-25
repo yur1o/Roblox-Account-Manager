@@ -20,6 +20,7 @@ namespace RBX_Alt_Manager.Classes
             public long PlaceId;
             public string JobId = string.Empty;  // already normalised: a job id, an access code (Vip) or a private server link
             public bool Vip;
+            public bool UseSaved;                // Join: an account with its own saved place or server goes there instead
             public LaunchPlanner.Options Options = new LaunchPlanner.Options();
         }
 
@@ -222,7 +223,16 @@ namespace RBX_Alt_Manager.Classes
             I.State = Launching;
             Raise();
 
-            try { return await I.Acc.JoinServer(R.PlaceId, R.JobId, false, R.Vip) ?? "ERROR: no answer"; }
+            long Place = R.PlaceId;
+            string Job = R.JobId;
+
+            if (R.UseSaved)
+            {
+                if (long.TryParse(I.Acc.GetField("SavedPlaceId"), out long Saved)) Place = Saved;
+                if (!string.IsNullOrEmpty(I.Acc.GetField("SavedJobId"))) Job = I.Acc.GetField("SavedJobId");
+            }
+
+            try { return await I.Acc.JoinServer(Place, Job, false, R.Vip) ?? "ERROR: no answer"; }
             catch (Exception x) { return "ERROR: " + x.Message; }
         }
 

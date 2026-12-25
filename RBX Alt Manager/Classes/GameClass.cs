@@ -23,7 +23,8 @@ namespace RBX_Alt_Manager
             else
                 Task.Run(async () =>
                 {
-                    ImageUrl = await Batch.GetGameIcon(PlaceId);
+                    try { ImageUrl = await Batch.GetGameIcon(PlaceId); }
+                    catch (Exception x) { Program.Logger.Warn($"Game icon failed: {x.GetType().Name}"); } // the details below must still be set, WaitForDetails waits for them
 
                     Details = Batch.PlaceDetails.ContainsKey(PlaceId) ? Batch.PlaceDetails[PlaceId] : (Details == null /* Recent/Favorite Games save the details, only updates if available */ ? GameDetails.Unknown(PlaceId, Name) : Details);
                 });

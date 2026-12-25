@@ -64,7 +64,7 @@ namespace RBX_Alt_Manager.Classes
             ["launchDelay"] = ("General", "AccountJoinDelay", 0, 60, 8),
             ["maxRecentGames"] = ("General", "MaxRecentGames", 1, 30, 8),
             ["presenceRate"] = ("General", "PresenceUpdateRate", 1, 9999, 5),
-            ["maxFps"] = ("General", "MaxFPSValue", 5, 9999, 120),
+            ["maxFps"] = ("General", "MaxFPSValue", ClientLogic.MinFps, ClientLogic.MaxFps, 60),
             ["webPort"] = ("WebServer", "WebServerPort", 1, 65535, 7963),
             ["relaunchDelay"] = ("General", "ClientsRelaunchDelay", 5, 600, 15),
             ["relaunchMax"] = ("General", "ClientsRelaunchMax", 1, ClientLogic.RelaunchMaxPerHourLimit, 3),
@@ -328,7 +328,7 @@ namespace RBX_Alt_Manager.Classes
                     List<Account> Targets = NonEmpty(Accounts(A));
                     string Place = Str(A, "placeId", 500, true), Job = Str(A, "jobId", 1000) ?? string.Empty;
 
-                    if (!AM.JoinAccounts(Targets, ref Place, ref Job)) throw new BridgeException("Enter a numeric Place ID.");
+                    if (!AM.JoinAccounts(Targets, ref Place, ref Job)) throw new BridgeException("Enter a game's Place ID.");
 
                     AM.PlaceText = Place; // saved with the other settings when the app closes
                     AccountManager.General.Set("SavedPlaceId", Place);
@@ -402,6 +402,27 @@ namespace RBX_Alt_Manager.Classes
                 case "dropRestoreFile": return DropRestoreFile(Files);
                 case "restore": return await Restore(A);
                 case "getBackupInfo": return BackupInfo();
+
+                // the game's name under the Place ID box; a lookup that fails or takes too long is just "no name"
+                case "placeName":
+                {
+                    long PlaceId = Id(A, "placeId");
+                    string Name = null;
+
+                    if (PlaceId <= 0) throw new BridgeException("Invalid value.");
+
+                    try
+                    {
+                        Game Found = new Game(PlaceId);
+
+                        await Task.WhenAny(Found.WaitForDetails(), Task.Delay(8000));
+
+                        Name = Found.Details?.name;
+                    }
+                    catch (Exception x) { Program.Logger.Warn($"Place name lookup failed: {x.GetType().Name}"); }
+
+                    return new { placeId = PlaceId, name = string.IsNullOrEmpty(Name) || Name == "Unknown" ? null : Name };
+                }
 
                 case "getActivity": return new { enabled = ActivityLog.Enabled, entries = Activity() };
 
@@ -521,6 +542,7 @@ namespace RBX_Alt_Manager.Classes
                 ["webhookSet"] = Webhook.IsSet, // the URL itself is never sent to the page
                 ["webhookHint"] = Webhook.Hint,
                 ["multiState"] = MultiRoblox.State, // off | waiting (Roblox holds the mutex) | active
+                ["autoCloseLast"] = AccountManager.General.Get<bool>("AutoCloseLastProcess"),
                 ["accountControl"] = AccountManager.AccountControl.Get<bool>("Enabled"),
                 ["webApi"] = AccountManager.Developer.Get<bool>("EnableWebServer"),
                 ["webPasswordSet"] = !string.IsNullOrEmpty(AccountManager.WebServer.Get("Password")),

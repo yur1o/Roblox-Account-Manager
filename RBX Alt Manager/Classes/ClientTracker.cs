@@ -601,6 +601,25 @@ namespace RBX_Alt_Manager.Classes
 
         // ---------- manual binding ----------
 
+        // Roblox can stay in the system tray without a window and keep Multi Roblox waiting. Only that helper is ended, never a game: no window, not a known client, started for the tray.
+        public static int CloseTray()
+        {
+            int Closed = 0;
+
+            foreach (Process P in Process.GetProcessesByName("RobloxPlayerBeta"))
+                using (P)
+                    try
+                    {
+                        if (Handles.ContainsKey(P.Id) || P.MainWindowHandle != IntPtr.Zero || P.GetCommandLine()?.Contains("--launch-to-tray") != true) continue;
+
+                        P.Kill();
+                        Closed++;
+                    }
+                    catch (Exception x) { Program.Logger.Warn($"Could not close Roblox in the tray: {x.GetType().Name}"); }
+
+            return Closed;
+        }
+
         public static bool BindManual(int Pid, long UserId)
         {
             lock (Gate)

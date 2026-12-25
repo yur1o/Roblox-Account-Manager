@@ -19,7 +19,7 @@ namespace RBX_Alt_Manager.Forms
     // the minimize/restore animation and the taskbar entry keep working; WM_NCCALCSIZE makes the client area cover the whole window.
     public class ModernShell : Form
     {
-        public const string Origin = "https://ram.local/";
+        public const string Origin = "https://ram.example/"; // not .local: Windows looks for those names on the network first, which held every start up for 2 s
 
         // Explicit allowlist: request path -> embedded resource and content type. Anything else is a 404.
         private static readonly Dictionary<string, (string Resource, string Mime)> Files = new Dictionary<string, (string, string)>(StringComparer.Ordinal)
@@ -350,7 +350,7 @@ namespace RBX_Alt_Manager.Forms
         {
             e.Handled = true;
 
-            if (Uri.TryCreate(e.Uri, UriKind.Absolute, out Uri Target) && (Target.Scheme == Uri.UriSchemeHttp || Target.Scheme == Uri.UriSchemeHttps) && Target.Host != "ram.local")
+            if (Uri.TryCreate(e.Uri, UriKind.Absolute, out Uri Target) && (Target.Scheme == Uri.UriSchemeHttp || Target.Scheme == Uri.UriSchemeHttps) && Target.Host != "ram.example")
                 try
                 {
                     Program.Logger.Info($"Modern UI opening an external link: {Target.Host}");
@@ -365,12 +365,31 @@ namespace RBX_Alt_Manager.Forms
             if (!Quitting && (e.CloseReason == CloseReason.UserClosing || e.CloseReason == CloseReason.TaskManagerClosing)) // the second is any other program's close request
             {
                 e.Cancel = true;
+
+                if (e.CloseReason == CloseReason.UserClosing && !ConfirmClose()) return;
+
                 AccountManager.Instance?.Close();
 
                 return;
             }
 
             base.OnFormClosing(e);
+        }
+
+        private bool Asking;
+
+        // Multi Roblox ends with the app, and Roblox then closes every client but one.
+        private bool ConfirmClose()
+        {
+            int Clients = ClientTracker.Windows.Count;
+
+            if (MultiRoblox.State != MultiRoblox.Active || Clients < 2) return true;
+            if (Asking) return false;
+
+            Asking = true;
+
+            try { return Utilities.YesNoPrompt("Roblox Account Manager", $"Close the app with {Clients} games running?", "Roblox goes back to one game at a time and closes the others. Minimize the app instead to keep them all open.", false); }
+            finally { Asking = false; }
         }
 
         public void Quit()

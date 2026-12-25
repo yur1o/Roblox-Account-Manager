@@ -34,7 +34,11 @@ namespace RBX_Alt_Manager.Classes
                     AM.PlaceText = Place.ToString(); // like Join: the panel keeps the place that was launched
                     AccountManager.General.Set("SavedPlaceId", Place.ToString());
 
-                    return StartRun("Selected accounts", Targets, Place, Job, Vip, LaunchOptions(A));
+                    object Started = StartRun("Selected accounts", Targets, Place, Job, Vip, LaunchOptions(A), UseSaved: A["useSaved"] != null && Bool(A, "useSaved")); // only Join sends it
+
+                    AM.RememberGame(Place); // like Join: it shows up under recent places
+
+                    return Started;
                 }
 
                 case "launchCancel": Runner.Cancel(); return new { };
@@ -93,13 +97,13 @@ namespace RBX_Alt_Manager.Classes
 
         // ---- the run ----
 
-        private object StartRun(string Title, List<Account> Targets, long Place, string Job, bool Vip, LaunchPlanner.Options O, int Missing = 0)
+        private object StartRun(string Title, List<Account> Targets, long Place, string Job, bool Vip, LaunchPlanner.Options O, int Missing = 0, bool UseSaved = false)
         {
             LaunchPlanner.Plan Preview = LaunchRunner.Plan(Targets, O);
 
             if (Preview.Error != null) throw new BridgeException(Preview.Error);
 
-            try { Runner.Start(new LaunchRunner.Request { Title = Title, Accounts = Targets, PlaceId = Place, JobId = Job, Vip = Vip, Options = O }); }
+            try { Runner.Start(new LaunchRunner.Request { Title = Title, Accounts = Targets, PlaceId = Place, JobId = Job, Vip = Vip, UseSaved = UseSaved, Options = O }); }
             catch (InvalidOperationException x) { throw new BridgeException(x.Message); }
 
             return new { started = true, missing = Missing, run = Runner.Snapshot() };
@@ -124,7 +128,7 @@ namespace RBX_Alt_Manager.Classes
 
             string Digits = Link.Success ? Link.Groups[1].Value : Regex.Replace(PlaceText, "[^0-9]", "");
 
-            if (!long.TryParse(Digits, out Place) || Place <= 0 || Place > 9007199254740991L) throw new BridgeException("Enter a numeric Place ID.");
+            if (!long.TryParse(Digits, out Place) || Place <= 0 || Place > 9007199254740991L) throw new BridgeException("Enter a game's Place ID.");
 
             JobText = JobText.Trim();
             Vip = JobText.StartsWith("VIP:", StringComparison.Ordinal) && JobText.Length > 4;

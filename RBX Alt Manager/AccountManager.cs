@@ -1105,8 +1105,12 @@ namespace RBX_Alt_Manager
 
                 RGForm.LoadGames(Games);
 
-                foreach (Game RG in Games)
+                foreach (Game RG in Games.Where(g => g?.Details?.placeId > 0))
                     await AddRecentGame(RG, true);
+
+                // saved without a name by an older version: look it up again
+                foreach (Game RG in RecentGames.Where(g => g.Details.name == "Unknown").ToArray())
+                    await AddRecentGame(new Game(RG.Details.placeId));
             }
         }
 
@@ -1257,7 +1261,7 @@ namespace RBX_Alt_Manager
             {
                 if (!WebServer.Get<bool>("AllowLaunchAccount")) return Reply("Method `LaunchAccount` not allowed", false, 401, "Method not allowed");
 
-                bool ValidPlaceId = long.TryParse(request.QueryString["PlaceId"], out long PlaceId); if (!ValidPlaceId) return Reply("Invalid PlaceId provided", false, Raw: "Invalid PlaceId");
+                bool ValidPlaceId = long.TryParse(request.QueryString["PlaceId"], out long PlaceId) && PlaceId > 0; if (!ValidPlaceId) return Reply("Invalid PlaceId provided", false, Raw: "Invalid PlaceId");
 
                 string JobID = !string.IsNullOrEmpty(request.QueryString["JobId"]) ? request.QueryString["JobId"] : "";
                 string FollowUser = request.QueryString["FollowUser"];
@@ -1450,9 +1454,21 @@ namespace RBX_Alt_Manager
 
             if (Targets.Count == 0) return false;
 
-            DialogResult result = Targets.Count > 1
-                ? Dialogs.Show($"Are you sure you want to remove {Targets.Count} accounts?", "Remove Accounts", MessageBoxButtons.YesNo, MessageBoxIcon.Warning)
-                : Dialogs.Show($"Are you sure you want to remove {Targets[0].Username}?", "Remove Account", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            bool One = Targets.Count == 1;
+            // the same names the list shows, so "Hide usernames" holds here too
+            string Names = string.Join("\n", Targets.Take(5).Select(a => !string.IsNullOrEmpty(a.Alias) ? a.Alias : HideUsernamesOn ? "Hidden account" : a.Username));
+
+            if (Targets.Count > 5) Names += $"\nand {Targets.Count - 5} more";
+
+            DialogResult result = Dialogs.Ask(new Dialogs.Request
+            {
+                Title = One ? "Remove Account" : "Remove Accounts",
+                Text = (One ? "Remove this account?" : $"Remove {Targets.Count} accounts?") + $"\n\n{Names}\n\n" +
+                    (One ? "Its saved login is deleted from this PC. The Roblox account itself is not affected." : "Their saved logins are deleted from this PC. The Roblox accounts themselves are not affected."),
+                Buttons = MessageBoxButtons.YesNo,
+                Icon = MessageBoxIcon.Warning,
+                DefaultNo = true
+            }).Result;
 
             if (result != DialogResult.Yes) return false;
 
@@ -1548,6 +1564,8 @@ namespace RBX_Alt_Manager
             if (JobID.Text != Job) JobID.Text = Job;
         }
 
+        public void RememberGame(long PlaceId) => _ = Task.Run(() => AddRecentGame(new Game(PlaceId)));
+
         // Shared by the classic Join button and the modern UI. Normalizes the Place/Job text (links, "VIP:" prefix) the way the old handler did;
         // returns false when there is no usable Place ID.
         public bool JoinAccounts(List<Account> Targets, ref string PlaceText, ref string JobText, bool RememberGame = true)
@@ -1567,10 +1585,10 @@ namespace RBX_Alt_Manager
 
             bool VIPServer = JobText.Length > 4 && JobText.Substring(0, 4) == "VIP:";
 
-            if (!long.TryParse(PlaceText, out long PlaceId)) return false;
+            if (!long.TryParse(PlaceText, out long PlaceId) || PlaceId <= 0) return false;
 
             if (RememberGame)
-                _ = Task.Run(() => AddRecentGame(new Game(PlaceId)));
+                this.RememberGame(PlaceId);
 
             CancelLaunching();
 

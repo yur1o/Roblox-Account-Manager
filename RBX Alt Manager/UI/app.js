@@ -153,13 +153,15 @@
     var ms = multiLabel(st);
     $('#foot-multi').textContent = ms; $('#multi-status').textContent = st.multiRoblox ? 'Status: ' + ms + (st.multiState === 'waiting' ? '. It switches on by itself as soon as the running Roblox is closed.' : '') : '';
     $('#foot-ctl').textContent = st.accountControl ? 'On' : 'Off';
+    $('#btn-tray').hidden = !(st.multiRoblox && st.multiState === 'waiting');
   }
 
   function chip(text, key, extra) {
-    return h('button', { class: 'chip ' + (extra || ''), 'aria-pressed': S.filter === key ? 'true' : 'false', on: { click: function () { S.filter = key; renderAccounts(); } } }, text);
+    return h('button', { class: 'chip ' + (extra || ''), 'aria-pressed': S.filter === key ? 'true' : 'false', data: { fk: 'chip:' + key }, on: { click: function () { S.filter = key; renderAccounts(); } } }, text);
   }
 
   function renderAccounts() {
+    var fk = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.fk; // the control to focus again after the redraw
     var all = S.accounts, total = all.length;
     var expired = all.filter(function (a) { return a.sessionStatus === 'Expired'; }).length;
     var favs = all.filter(function (a) { return a.favorite; }).length;
@@ -167,7 +169,7 @@
 
     var sub = $('#acc-sub'); clear(sub);
     sub.appendChild(document.createTextNode(total + ' saved'));
-    if (expired) { sub.appendChild(document.createTextNode(' · ')); sub.appendChild(h('span', { class: 'warn', text: expired + ' need a new login' })); }
+    if (expired) { sub.appendChild(document.createTextNode(' · ')); sub.appendChild(h('button', { class: 'link-btn warn', data: { fk: 'sub-expired' }, title: 'Show these accounts', on: { click: function () { S.filter = 'expired'; renderAccounts(); } } }, expired + (expired === 1 ? ' needs a new login' : ' need a new login'))); }
 
     var tags = {};
     all.forEach(function (a) { (a.tags || []).forEach(function (t) { tags[t] = (tags[t] || 0) + 1; }); });
@@ -183,7 +185,7 @@
     tagNames.forEach(function (t) { chips.appendChild(chip('# ' + t, 'tag:' + t, 'tag')); });
     var byPrio = !!(S.settings && S.settings.sortPriority), names = fieldNames(), col = custColumn();
     chips.appendChild(h('span', { class: 'sep' }));
-    chips.appendChild(h('button', { class: 'chip', 'aria-pressed': byPrio ? 'true' : 'false', title: 'List the highest launch priority first in each group', on: { click: function () { setSetting('sortPriority', !byPrio); } } }, '\u2193 Priority first'));
+    chips.appendChild(h('button', { class: 'chip', data: { fk: 'prio' }, 'aria-pressed': byPrio ? 'true' : 'false', title: 'List the highest launch priority first in each group', on: { click: function () { setSetting('sortPriority', !byPrio); } } }, '\u2193 Priority first'));
     if (col && names.indexOf(col) < 0) names.push(col);
     if (names.length) {
       var colSel = h('select', { class: 'field', 'aria-label': 'Show a custom field as a column' }, h('option', { value: '', text: 'Field column: none' }), names.map(function (n) { return h('option', { value: n, text: 'Field column: ' + n }); }));
@@ -192,12 +194,12 @@
       chips.appendChild(colSel);
     }
 
-    var n = selIds().length;
-    $('#bulk').hidden = n === 0;
-    $('#bulk-n').textContent = n + ' selected';
-
     var root = $('#groups'); clear(root);
     var vis = visible();
+    var n = selIds().length, unseen = n - vis.filter(function (a) { return S.selected[a.userId]; }).length;
+    $('#bulk').hidden = n === 0;
+    $('#bulk-n').textContent = n + ' selected' + (unseen ? ',' : '');
+    $('#bulk-hidden').textContent = unseen ? unseen + ' hidden by filter' : '';
 
     if (total === 0) {
       root.appendChild(h('div', { class: 'empty' },
@@ -217,6 +219,7 @@
       root.appendChild(wrap);
     }
     renderStatus();
+    if (fk) $$('[data-fk]').some(function (el) { if (el.dataset.fk !== fk) return false; el.focus({ preventScroll: true }); return true; });
   }
 
   // ---------- running clients (the tracker's live state) ----------
@@ -331,54 +334,58 @@
 
   function groupSection(g) {
     var sp = showPrio(), bp = !!(S.settings && S.settings.sortPriority), cc = custColumn(), rc = !hideCols();
-    var allSel = g.items.every(function (a) { return S.selected[a.userId]; });
+    var picked = g.items.filter(function (a) { return S.selected[a.userId]; }).length, sr = showPres();
+    var all = h('input', { type: 'checkbox', 'aria-label': 'Select all in ' + g.title, checked: picked === g.items.length, data: { fk: 'grp:' + g.key }, on: { change: function (e) {
+      g.items.forEach(function (a) { if (e.target.checked) S.selected[a.userId] = true; else delete S.selected[a.userId]; });
+      renderAccounts(); renderLaunch(); renderBackupScope();
+    } } });
+    all.indeterminate = picked > 0 && picked < g.items.length;
     var head = h('tr', null,
-      h('th', { scope: 'col', class: 'c-sel' }, h('input', { type: 'checkbox', 'aria-label': 'Select all in ' + g.title, checked: allSel, on: { change: function (e) {
-        g.items.forEach(function (a) { if (e.target.checked) S.selected[a.userId] = true; else delete S.selected[a.userId]; });
-        renderAccounts(); renderLaunch(); renderBackupScope();
-      } } })),
+      h('th', { scope: 'col', class: 'c-sel' }, all),
       h('th', { scope: 'col', class: 'c-acct', text: 'Account' }),
       rc ? h('th', { scope: 'col', class: 'c-run', text: 'Client' }) : null,
       h('th', { scope: 'col', class: 'c-tags', text: 'Tags' }), h('th', { scope: 'col', class: 'c-sess', text: 'Session' }),
-      h('th', { scope: 'col', class: 'c-pres', text: 'Presence' }), h('th', { scope: 'col', class: 'c-last', text: 'Last used' }),
+      sr ? h('th', { scope: 'col', class: 'c-pres', text: 'Presence' }) : null, h('th', { scope: 'col', class: 'c-last', text: 'Last used' }),
       sp ? h('th', { scope: 'col', class: 'c-prio', 'aria-sort': bp ? 'descending' : null }, h('button', { class: 'sortbtn', 'aria-pressed': bp ? 'true' : 'false', title: 'Launch priority. Click to list the highest first', on: { click: function () { setSetting('sortPriority', !bp); } } }, 'Prio' + (bp ? ' \u25BC' : ''))) : null,
       cc ? h('th', { scope: 'col', class: 'c-cust', title: cc, text: cc }) : null);
     var body = h('tbody');
-    g.items.forEach(function (a) { body.appendChild(accountRow(a, sp, cc, rc)); });
+    g.items.forEach(function (a) { body.appendChild(accountRow(a, sp, cc, rc, sr)); });
     return h('section', { class: 'group' },
       h('h2', null, g.title + ' ', h('span', { text: '· ' + g.items.length })),
       h('div', { class: 'wrap-x' }, h('table', { class: 't' + (sp && cc ? ' x-pc' : sp ? ' x-p' : cc ? ' x-c' : '') + (rc ? ' x-r' : '') }, h('thead', null, head), body)));
   }
 
-  function accountRow(a, sp, cc, rc) {
+  function showPres() { return !(S.settings && S.settings.showPresence === false); }
+
+  function accountRow(a, sp, cc, rc, sr) {
     var on = !!S.selected[a.userId];
     var star = h('button', { class: 'starbtn' + (a.favorite ? ' on' : ''), 'aria-label': a.favorite ? 'Remove ' + label(a) + ' from favorites' : 'Add ' + label(a) + ' to favorites', 'aria-pressed': a.favorite ? 'true' : 'false',
       on: { click: function (e) { e.stopPropagation(); call('setFavorite', { userIds: [a.userId], value: !a.favorite }).catch(fail); } } }, a.favorite ? '★' : '☆');
-    var nameLine = h('span', { class: 'nm' }, label(a), ' ', star);
+    var nameLine = h('span', { class: 'nm', title: label(a), text: label(a) });
     var sub = a.alias ? a.username : (a.username ? 'No alias' : '');
     var btn = h('button', { class: 'rowbtn', 'aria-pressed': on ? 'true' : 'false', data: { id: String(a.userId) }, on: { click: function (e) { rowClick(a.userId, e); } } },
       h('span', { class: 'av ' + palette(a), text: initial(a) }),
-      h('span', { class: 'who' }, nameLine, h('span', { class: 'al', text: sub })));
+      h('span', { class: 'who' }, nameLine, h('span', { class: 'al', title: sub, text: sub })));
     var sess = a.sessionStatus === 'Valid' ? ['pill valid', 'Valid'] : a.sessionStatus === 'Expired' ? ['pill expired', 'Expired'] : ['pill', 'Unknown'];
     var pres = presOf(a);
-    var tags = (a.tags || []).length ? h('div', { class: 'tags' }, (a.tags || []).map(function (t) { return h('span', { class: 'tagpill', text: t }); })) : h('span', { class: 'dim', text: '—' });
-    return h('tr', { class: on ? 'sel' : '', data: { uid: String(a.userId) } },
+    var tags = (a.tags || []).length ? h('div', { class: 'tags' }, (a.tags || []).map(function (t) { return h('span', { class: 'tagpill', text: t }); })) : null;
+    return h('tr', { class: on ? 'sel' : '', data: { uid: String(a.userId) }, on: { click: function (e) { if (!e.target.closest('button, input')) rowClick(a.userId, e); } } },
       h('td', { class: 'c-sel' }, h('input', { type: 'checkbox', checked: on, data: { cb: String(a.userId) }, 'aria-label': 'Select ' + label(a), on: { change: function (e) { toggle(a.userId, e.target.checked); } } })),
-      h('th', { scope: 'row', class: 'rowh' }, btn),
+      h('th', { scope: 'row', class: 'rowh' }, h('div', { class: 'namecell' }, btn, star)),
       rc ? clientCells(a) : null,
       h('td', { class: 'c-tags' }, tags),
       h('td', null, h('span', { class: sess[0], text: sess[1], title: a.sessionCheckedAt ? 'Checked ' + rel(a.sessionCheckedAt) : 'Not checked yet' })),
-      presCell(pres),
+      sr ? presCell(pres) : null,
       h('td', { class: 'lastused c-last', text: rel(a.lastUse) }),
-      sp ? h('td', { class: 'prio' + (a.priority > 0 ? ' hi' : ''), text: a.priority > 0 ? String(a.priority) : '\u2014' }) : null,
-      cc ? h('td', { class: 'custom', title: fieldValue(a, cc), text: fieldValue(a, cc) || '\u2014' }) : null);
+      sp ? h('td', { class: 'prio' + (a.priority > 0 ? ' hi' : ''), text: a.priority > 0 ? String(a.priority) : '' }) : null,
+      cc ? h('td', { class: 'custom', title: fieldValue(a, cc), text: fieldValue(a, cc) }) : null);
   }
 
   function toggle(id, on) {
     if (on) S.selected[id] = true; else delete S.selected[id];
     S.anchor = id;
     renderAccounts(); renderLaunch(); renderBackupScope();
-    var again = $('input[data-cb="' + id + '"]'); if (again) again.focus();
+    var again = $('input[data-cb="' + id + '"]'); if (again) again.focus({ preventScroll: true });
   }
   function rowClick(id, e) {
     if (e.shiftKey && S.anchor !== null) {
@@ -394,7 +401,7 @@
       S.selected = {}; S.selected[id] = true; S.anchor = id;
     }
     renderAccounts(); renderLaunch(); renderBackupScope();
-    var again = $('.rowbtn[data-id="' + id + '"]'); if (again) again.focus();
+    var again = $('.rowbtn[data-id="' + id + '"]'); if (again) again.focus({ preventScroll: true });
   }
 
   function renderStatus() {
@@ -403,7 +410,7 @@
     var v = S.accounts.filter(function (a) { return a.sessionStatus === 'Valid'; }).length;
     var x = S.accounts.filter(function (a) { return a.sessionStatus === 'Expired'; }).length;
     if (v + x === 0) { el.textContent = 'No sessions checked yet. Press F5 to check the selected accounts.'; return; }
-    el.appendChild(h('span', { class: 'ok', text: '●' })); el.appendChild(document.createTextNode(' Checked ' + (v + x) + ' sessions — ' + v + ' valid, ' + x + ' expired'));
+    el.appendChild(h('span', { class: 'ok', text: '●' })); el.appendChild(document.createTextNode(' Checked ' + (v + x) + ' sessions: ' + v + ' valid, ' + x + ' expired'));
   }
 
   // ---------- rendering: launch panel ----------
@@ -416,11 +423,12 @@
     $('#sel-title').textContent = sel.length === 0 ? 'No account selected' : sel.length === 1 ? label(sel[0]) : sel.length + ' accounts selected';
     $('#btn-join').disabled = sel.length === 0;
     $('#btn-waves').disabled = sel.length === 0;
+    $('#btn-follow').disabled = sel.length === 0;
 
     var rb = $('#recent-box'), rc = $('#recent'); clear(rc);
     rb.hidden = !S.recent.length;
     S.recent.forEach(function (p) {
-      rc.appendChild(h('button', { on: { click: function () { $('#place').value = String(p.placeId); } } }, h('span', { class: 'pn', text: p.name || 'Place' }), h('span', { class: 'pid', text: String(p.placeId) })));
+      rc.appendChild(h('button', { on: { click: function () { setPlace(p.placeId); } } }, h('span', { class: 'pn', text: p.name || 'Place' }), h('span', { class: 'pid', text: String(p.placeId) })));
     });
 
     var d = $('#details');
@@ -428,6 +436,7 @@
       var a = sel[0];
       d.hidden = false;
       $('#details-title').textContent = 'Details · ' + label(a);
+      $('#relogin').hidden = a.sessionStatus !== 'Expired';
       if (detailsFor !== a.userId || document.activeElement !== $('#alias')) $('#alias').value = a.alias || '';
       if (detailsFor !== a.userId || document.activeElement !== $('#desc')) $('#desc').value = a.description || '';
       if (document.activeElement !== $('#prio')) $('#prio').value = String(a.priority || 0);
@@ -456,6 +465,10 @@
     var enc = st.encryption;
     $('#enc-title').textContent = enc === 'password' ? 'Locked with your password' : enc === 'none' ? 'Not encrypted' : 'Locked to your Windows account';
     $('#enc-sub').textContent = enc === 'password' ? 'You enter it every time the app starts.' : enc === 'none' ? 'Anyone who can read this folder can read your accounts.' : "Other Windows users on this PC can't read your accounts.";
+    var open = enc === 'none', eb = $('#btn-encryption');
+    $('#card-security .infobox').classList.toggle('open', open);
+    $('#enc-shackle').setAttribute('d', open ? 'M8 11V7a4 4 0 0 1 7.7-1.5' : 'M8 11V8a4 4 0 0 1 8 0v3');
+    eb.classList.toggle('btn-primary', open); eb.textContent = open ? 'Protect my accounts…' : 'Change encryption method…';
     renderExtraSettings(st);
   }
 
@@ -502,9 +515,9 @@
       ['webhookHour', 'Daily summary time', 'Hour of the day, 24-hour clock, your local time.', 'num', { min: 0, max: 23, unit: 'h' }]
     ], 'card-security'],
     ['Roblox client', [
-      ['unlockFps', 'Unlock FPS', 'Raises the frame rate cap when Roblox launches.', 'bool'],
-      ['maxFps', 'Max FPS', '', 'num', { min: 5, max: 9999, unit: 'fps' }],
-      ['customClientSettings', 'Use custom ClientAppSettings', 'Choose a JSON file to use instead of the FPS options. Turning it off removes it.', 'bool']
+      ['unlockFps', 'Limit frame rate', "Uses Roblox's own maximum frame rate for every account you launch. A lower limit uses less CPU.", 'bool'],
+      ['maxFps', 'Maximum FPS', '', 'num', { min: 15, max: 240, unit: 'fps' }],
+      ['customClientSettings', 'Use custom ClientAppSettings', 'Choose a JSON file of Roblox settings to use at every launch. Turning it off removes it.', 'bool']
     ], 'card-security'],
     ['Application', [
       ['checkForUpdates', 'Check for updates', '', 'bool'],
@@ -577,8 +590,6 @@
     if (XC.webhookHour) XC.webhookHour.el.disabled = !st.webhookDaily;
     // options that stop mattering when another one is on
     if (XC.launchDelay) XC.launchDelay.el.disabled = !!st.asyncJoin;
-    if (XC.unlockFps) XC.unlockFps.el.disabled = !!st.customClientSettings;
-    if (XC.maxFps) XC.maxFps.el.disabled = !!st.customClientSettings;
     if (XC.presenceRate) XC.presenceRate.el.disabled = !st.showPresence;
     if (XC.relaunchDelay) { XC.relaunchDelay.el.disabled = !st.autoRelaunch; XC.relaunchMax.el.disabled = !st.autoRelaunch; }
   }
@@ -805,13 +816,21 @@
 
   function openDialog(node) {
     lastFocus = document.activeElement;
+    node.setAttribute('aria-modal', 'true');
     clear(overlay); overlay.appendChild(node); overlay.hidden = false;
-    var f = $('input, textarea, button', node); if (f) f.focus();
+    $('#app').inert = true;
+    focusDialog(node);
+  }
+  // the first field, else the recommended or safe choice; never the close button
+  function focusDialog(node) {
+    var f = $('[autofocus]', node) || $('input, textarea, select', node) || $('.optcard.primary, .btn-primary', node) || $('.dfoot .btn:not(.btn-warn):not(.btn-quiet)', node) || $('.dfoot .btn:not(.btn-warn)', node) || $('button:not(.icon-btn)', node);
+    if (f) f.focus();
   }
   function closeDialog() {
     if (dialogLocked) return;
     if (imp && imp.final) imp = null;
     overlay.hidden = true; clear(overlay);
+    $('#app').inert = !ndOverlay.hidden;
     if (lastFocus && lastFocus.focus) lastFocus.focus();
     if (missQueue.length) openMissing(missQueue.shift());
   }
@@ -870,7 +889,7 @@
   }
 
   function startBrowserLogin() {
-    call('addViaBrowser').then(function () { closeDialog(); toast('Log in in the window that opened. The account shows up here when you finish.'); }).catch(fail);
+    call('addViaBrowser').then(function () { if (dialogOpen()) closeDialog(); toast('Log in in the window that opened. The account shows up here when you finish.'); }).catch(fail);
   }
 
   function beginImport(body, text) {
@@ -958,11 +977,70 @@
   }
 
   // ---------- actions ----------
-  function doJoin() {
-    var ids = selIds();
-    if (!ids.length) { toast('Select an account first.', true); return; }
-    call('join', { userIds: ids, placeId: $('#place').value, jobId: $('#job').value }).then(function (r) { $('#place').value = r.placeId; $('#job').value = r.jobId; toast('Launching ' + plural(ids.length, 'account', 'accounts') + '…'); }).catch(fail);
+  // ---------- launching ----------
+  var RUN_BUSY = 'A launch run is already in progress. Cancel it or wait for it to finish.';
+
+  // What launching these accounts would close, or null. Every launch route asks this first.
+  function launchRisk(ids) {
+    var st = S.settings || {}, on = st.multiState === 'active';
+    if (!ids.length) return null;
+    var closes = !on ? CL.clients.length : !st.autoCloseLast ? 0 : CL.clients.filter(function (c) { return ids.indexOf(c.userId) >= 0; }).length;
+    var onlyLast = !on && ids.length > 1;
+    if (!closes && !onlyLast) return null;
+    var why = on ? 'Each account keeps one game open, so its running game is closed first'
+      : st.multiState === 'waiting' ? 'Multi-Roblox is still waiting for Roblox to close, so only one game can be open'
+      : 'Multi-Roblox is off, so only one game can be open';
+    return { title: closes ? 'This closes ' + plural(closes, 'running game', 'running games') : 'Only one game stays open',
+      text: why + (onlyLast ? ' and only the last account would stay open.' : '.') + (!on && !st.multiRoblox ? " Use Multi-Roblox with caution: Roblox doesn't support it." : ''), canTurnOn: !on && !st.multiRoblox };
   }
+
+  // Resolves true when the launch may go ahead.
+  function guardLaunch(ids) {
+    var r = launchRisk(ids);
+    if (!r) return Promise.resolve(true);
+    return new Promise(function (resolve) {
+      var done = function (v) { closeDialog(); resolve(v); };
+      openDialog(h('div', { class: 'dialog narrow guard', role: 'dialog', 'aria-label': r.title },
+        h('div', null, h('h2', { text: r.title }), h('p', { class: 'dsub', text: r.text })),
+        h('div', { class: 'dfoot' },
+          h('button', { class: 'btn btn-quiet', autofocus: true, on: { click: function () { done(false); } } }, 'Cancel'),
+          r.canTurnOn ? h('button', { class: 'btn', on: { click: function () { done(false); setSetting('multiRoblox', true); } } }, 'Turn on Multi-Roblox') : null,
+          h('button', { class: 'btn btn-warn', on: { click: function () { done(true); } } }, 'Launch anyway'))));
+    });
+  }
+
+  // The one Join: the panel, game cards, favorites and servers all come here. Several accounts go through a launch run.
+  function startJoin(place, job) {
+    var ids = selIds(), n = ids.length, many = n > 1 && n <= 50 && !(S.settings || {}).asyncJoin; // a launch run takes 50 accounts and has its own pace
+    place = String(place).trim();
+    if (!ids.length) { toast('Select an account on the Accounts page first.', true); return; }
+    if (!place) { toast("Enter a game's Place ID.", true); return; }
+    if (many && S.run && S.run.active) { toast(RUN_BUSY, true); return; }
+    guardLaunch(ids).then(function (yes) {
+      if (!yes) return;
+      if (!many) return call('join', { userIds: ids, placeId: place, jobId: job }).then(function (r) { setPlace(r.placeId); $('#job').value = r.jobId; toast('Launching ' + plural(n, 'account', 'accounts') + '…'); }).catch(fail);
+      return call('launchStart', { userIds: ids, placeId: place, jobId: job, concurrency: 1, delaySeconds: defaultDelay(), skipRunning: false, useSaved: true }).then(function (r) {
+        setPlace(place); $('#job').value = job; S.run = r.run; S.cancelling = false; showView('accounts'); renderRun(); renderProfiles(); toast('Launch run started.');
+      }).catch(fail);
+    });
+  }
+  function doJoin() { startJoin($('#place').value, $('#job').value); }
+
+  // ---------- the game's name under Place ID ----------
+  var placeNames = {}, placeTimer = null, placeWanted = 0;
+  function showPlaceName() {
+    var id = parseId($('#place').value), el = $('#place-name');
+    placeWanted = id; clearTimeout(placeTimer);
+    el.textContent = el.title = placeNames[id] || '';
+    if (!id || placeNames[id]) return;
+    placeTimer = setTimeout(function () {
+      call('placeName', { placeId: id }).then(function (r) {
+        if (r.name) placeNames[id] = r.name;
+        if (placeWanted === id) el.textContent = el.title = r.name || '';
+      }).catch(function () {});
+    }, 500);
+  }
+  function setPlace(v) { $('#place').value = String(v); showPlaceName(); }
   function doFollow() {
     var ids = selIds();
     if (!ids.length) { toast('Select an account first.', true); return; }
@@ -970,7 +1048,9 @@
       if (v === null) return;
       S.follow = v.trim();
       if (!S.follow) { toast('Enter the username to follow.', true); return; }
-      call('follow', { userIds: ids, username: S.follow }).then(function () { toast('Looking up ' + S.follow + '…'); }).catch(fail);
+      guardLaunch(ids).then(function (yes) {
+        if (yes) call('follow', { userIds: ids, username: S.follow }).then(function () { toast('Looking up ' + S.follow + '…'); }).catch(fail);
+      });
     });
   }
   function doRemove() { var ids = selIds(); if (!ids.length) return; call('remove', { userIds: ids }).then(function (r) { if (r.removed) toast('Removed.'); }).catch(fail); }
@@ -980,13 +1060,43 @@
     var value = !sel.every(function (a) { return a.favorite; });
     call('setFavorite', { userIds: sel.map(function (a) { return a.userId; }), value: value }).catch(fail);
   }
+  function splitTags(v) { return v.split(',').map(function (t) { return t.trim(); }).filter(Boolean); }
   function doTags() {
     var sel = selAccounts(); if (!sel.length) return;
-    askText({ title: sel.length === 1 ? 'Edit tags' : 'Edit tags for ' + sel.length + ' accounts', sub: sel.length === 1 ? null : 'This replaces the tags of every selected account.', label: 'Comma-separated tags', value: sel.length === 1 ? (sel[0].tags || []).join(', ') : '', max: 400, ok: 'Save' }).then(function (v) {
+    if (sel.length > 1) return doTagsMany(sel);
+    askText({ title: 'Edit tags', label: 'Comma-separated tags', value: (sel[0].tags || []).join(', '), max: 400, ok: 'Save' }).then(function (v) {
       if (v === null) return;
-      var tags = v.split(',').map(function (t) { return t.trim(); }).filter(Boolean);
-      call('setTags', { userIds: sel.map(function (a) { return a.userId; }), tags: tags }).catch(fail);
+      call('setTags', { userIds: [sel[0].userId], tags: splitTags(v) }).catch(fail);
     });
+  }
+  // several accounts: add and remove, so each keeps its other tags
+  function doTagsMany(sel) {
+    var have = Object.create(null);
+    sel.forEach(function (a) { (a.tags || []).forEach(function (t) { have[t.toLowerCase()] = t; }); });
+    var add = h('input', { class: 'field', maxlength: 400, autocomplete: 'off', spellcheck: 'false', placeholder: 'Comma-separated tags' });
+    var list = h('div', { class: 'checklist', role: 'group', 'aria-label': 'Remove tags' }, Object.keys(have).sort().map(function (k) {
+      return h('label', null, h('input', { type: 'checkbox', data: { tag: k } }), have[k]);
+    }));
+    openDialog(h('form', { class: 'dialog narrow', role: 'dialog', 'aria-label': 'Edit tags', on: { submit: function (e) {
+      e.preventDefault();
+      var adds = splitTags(add.value), drop = Object.create(null), calls = Object.create(null), bad = false;
+      $$('input:checked', list).forEach(function (c) { drop[c.dataset.tag] = true; });
+      sel.forEach(function (a) {
+        var next = (a.tags || []).filter(function (t) { return !drop[t.toLowerCase()]; });
+        adds.forEach(function (t) { if (!next.some(function (x) { return x.toLowerCase() === t.toLowerCase(); })) next.push(t); });
+        var key = JSON.stringify(next);
+        if (key === JSON.stringify(a.tags || [])) return;
+        if (next.length > 20 || next.some(function (t) { return t.length > 30; })) bad = true;
+        (calls[key] || (calls[key] = { tags: next, userIds: [] })).userIds.push(a.userId);
+      });
+      if (bad) { toast('Tags must be short words (30 characters, at most 20 tags).', true); return; }
+      closeDialog();
+      Object.keys(calls).forEach(function (k) { call('setTags', calls[k]).catch(fail); });
+    } } },
+      h('h2', { text: 'Edit tags for ' + sel.length + ' accounts' }),
+      h('label', { class: 'lbl-col' }, 'Add tags', add),
+      list.firstChild ? h('div', { class: 'lbl-col' }, 'Remove tags', list) : null,
+      h('div', { class: 'dfoot' }, h('button', { type: 'button', class: 'btn btn-quiet', on: { click: closeDialog } }, 'Cancel'), h('button', { type: 'submit', class: 'btn btn-primary' }, 'Save'))));
   }
   function doGroup() {
     var sel = selAccounts(); if (!sel.length) return;
@@ -1013,13 +1123,10 @@
   }
   function numField(text, v, min, max, step) { return h('label', { class: 'lbl-col' }, text, h('input', { class: 'field', type: 'number', min: min, max: max, step: step, value: String(v) })); }
 
-  var MULTI_WARN = 'Multi Roblox is off: each launch will close the previous client.';
-  function multiOff(n) { return n > 1 && !!S.settings && S.settings.multiRoblox === false; }
-
   function openPlanner() {
     var sel = selAccounts();
     if (!sel.length) { toast('Select the accounts to launch first.', true); return; }
-    if (S.run && S.run.active) { toast('A launch run is already in progress. Cancel it or wait for it to finish.', true); return; }
+    if (S.run && S.run.active) { toast(RUN_BUSY, true); return; }
     var ids = sel.map(function (a) { return a.userId; });
     var place = h('input', { class: 'field mono-in', value: $('#place').value, inputmode: 'numeric', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Place ID' });
     var job = h('input', { class: 'field mono-in', value: $('#job').value, placeholder: 'Any server', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Job ID (optional)' });
@@ -1029,23 +1136,29 @@
     var sum = h('div', { class: 'plan-sum', role: 'status' }), tbl = h('div'), skipped = h('div', { class: 'pskip' }), note = h('p', { class: 'plan-note' });
     var err = h('div', { class: 'formerr', role: 'alert' });
     var start = h('button', { class: 'btn btn-primary', disabled: true }, 'Start');
-    var multi = h('p', { class: 'plan-note bad', role: 'alert', hidden: true, text: MULTI_WARN });
+    var multi = h('div', { class: 'warnbox', role: 'alert', hidden: true });
+    var turnOn = h('button', { class: 'btn btn-primary', hidden: true, on: { click: function () { setSetting('multiRoblox', true).then(function () { refresh(); }); } } }, 'Turn on Multi-Roblox');
+    var expired = h('p', { class: 'plan-note bad', hidden: true });
     var run = 0, timer = null, plan = null;
 
     function show(p, text) {
       plan = p; clear(tbl); clear(skipped);
       note.className = 'plan-note' + (!p || p.error ? ' bad' : '');
-      if (!p) { sum.textContent = ''; note.textContent = text || ''; start.disabled = true; multi.hidden = true; return; }
+      if (!p) { sum.textContent = ''; note.textContent = text || ''; start.disabled = true; multi.hidden = turnOn.hidden = expired.hidden = true; return; }
       note.textContent = p.explanation;
-      var risky = multiOff(p.entries.length);
-      multi.hidden = !risky; start.textContent = risky ? 'Start anyway' : 'Start';
+      var risk = launchRisk(p.entries.map(function (e) { return e.userId; }));
+      multi.hidden = !risk; multi.textContent = risk ? risk.title + '. ' + risk.text : '';
+      turnOn.hidden = !(risk && risk.canTurnOn);
+      start.className = 'btn ' + (risk ? 'btn-warn' : 'btn-primary'); start.textContent = risk ? 'Start anyway' : 'Start';
+      var old = p.entries.filter(function (e) { return (byId(e.userId) || {}).sessionStatus === 'Expired'; }).length;
+      expired.hidden = !old; expired.textContent = old + (old === 1 ? ' account needs a new login and will probably fail.' : ' accounts need a new login and will probably fail.');
       start.disabled = !!p.error || !p.entries.length || !place.value.trim();
       if (p.error) { sum.textContent = ''; return; }
       sum.textContent = plural(p.entries.length, 'launch', 'launches') + ' · ' + plural(p.waveCount, 'wave', 'waves') + (p.entries.length ? ' · last launch starts after about ' + dur(p.etaSeconds) : '');
       if (p.entries.length) {
         var body = h('tbody');
         p.entries.forEach(function (e, i) {
-          body.appendChild(h('tr', null, h('td', { class: 'dim', text: String(i + 1) }), h('td', { class: 'ell', text: nameOf(e.userId) }), h('td', { class: 'prio' + (e.priority > 0 ? ' hi' : ''), text: String(e.priority) }), h('td', { text: 'Wave ' + e.wave }), h('td', { class: 'dim', text: '+' + dur(e.startAt) })));
+          body.appendChild(h('tr', null, h('td', { class: 'dim', text: String(i + 1) }), h('td', { class: 'ell' }, nameOf(e.userId), (byId(e.userId) || {}).sessionStatus === 'Expired' ? [' ', h('span', { class: 'pill expired', text: 'Expired' })] : null), h('td', { class: 'prio' + (e.priority > 0 ? ' hi' : ''), text: String(e.priority) }), h('td', { text: 'Wave ' + e.wave }), h('td', { class: 'dim', text: '+' + dur(e.startAt) })));
         });
         tbl.appendChild(h('div', { class: 'plan-wrap' }, h('table', { class: 't' },
           h('thead', null, h('tr', null, h('th', { scope: 'col', class: 'c-n', text: '#' }), h('th', { scope: 'col', text: 'Account' }), h('th', { scope: 'col', class: 'c-p', text: 'Priority' }), h('th', { scope: 'col', class: 'c-w', text: 'Wave' }), h('th', { scope: 'col', class: 'c-s', text: 'Starts' }))), body)));
@@ -1075,13 +1188,14 @@
     });
     openDialog(h('div', { class: 'dialog planner', role: 'dialog', 'aria-label': 'Launch selected accounts' },
       h('div', { class: 'dhead' },
-        h('div', null, h('h1', { text: 'Launch selected' }), h('p', { class: 'dsub', text: plural(ids.length, 'account', 'accounts') + '. Launching in waves keeps Roblox from being flooded. Nothing that is already open is ever closed.' })),
+        h('div', null, h('h1', { text: 'Launch selected' }), h('p', { class: 'dsub', text: plural(ids.length, 'account', 'accounts') + '. Launching in waves keeps Roblox from being flooded.' })),
         h('button', { class: 'icon-btn', 'aria-label': 'Close', on: { click: closeDialog } }, svg('M6 6l12 12M18 6 6 18'))),
+      multi,
       h('div', { class: 'pgrid' }, h('label', { class: 'lbl-col' }, 'Place ID', place), h('label', { class: 'lbl-col' }, 'Job ID (optional)', job)),
       h('div', { class: 'pgrid' }, concL, delayL),
       h('label', { class: 'chk' }, skip, 'Skip accounts that are already in game'),
-      sum, tbl, skipped, note, multi, err,
-      h('div', { class: 'dfoot' }, h('button', { class: 'btn btn-quiet', on: { click: closeDialog } }, 'Cancel'), start)));
+      sum, tbl, expired, skipped, note, err,
+      h('div', { class: 'dfoot' }, h('button', { class: 'btn btn-quiet', on: { click: closeDialog } }, 'Cancel'), turnOn, start)));
     refresh();
   }
 
@@ -1139,7 +1253,9 @@
         h('div', { class: 'pi' }, h('b', { text: p.name, title: p.name }), h('span', { text: meta, title: meta })),
         h('button', { class: 'btn btn-xs btn-primary', disabled: busy || !p.count, title: busy ? 'A launch run is already in progress' : 'Launch this profile now', 'aria-label': 'Launch ' + p.name, on: { click: function () {
           var go = function () { call('profileLaunch', { id: p.id }).then(function (r) { S.run = r.run; S.cancelling = false; renderRun(); renderProfiles(); toast(r.missing ? 'Launching. ' + plural(r.missing, 'account', 'accounts') + ' in this profile no longer exist.' : 'Launching ' + p.name + '…'); }).catch(fail); };
-          if (multiOff(p.count)) askConfirm({ title: 'Launch "' + p.name + '"?', sub: MULTI_WARN, ok: 'Launch anyway' }).then(function (yes) { if (yes) go(); }); else go();
+          var t = p.target, ids = (t.type === 'group' ? S.accounts.filter(function (a) { return (a.group || 'Default') === t.group; }) : t.userIds.map(byId).filter(Boolean))
+            .filter(function (a) { return !(p.options.skipRunning && inGame(a)); }).map(function (a) { return a.userId; });
+          guardLaunch(ids).then(function (yes) { if (yes) go(); });
         } } }, 'Launch'),
         h('button', { class: 'btn btn-xs', 'aria-label': 'Edit ' + p.name, on: { click: function () { openProfile(p); } } }, 'Edit')));
     });
@@ -1179,7 +1295,7 @@
       err.textContent = '';
       var pid = parseId(place.value), o = readOpts(conc, delay);
       if (!name.value.trim()) { err.textContent = 'Enter a name.'; return; }
-      if (!pid) { err.textContent = 'Enter a numeric Place ID.'; return; }
+      if (!pid) { err.textContent = "Enter a game's Place ID."; return; }
       if (typeof o === 'string') { err.textContent = o; return; }
       var target = { type: type };
       if (type === 'group') target.group = gsel.value;
@@ -1315,15 +1431,9 @@
   }
 
   // joins with every selected account, exactly like the Join button on the Accounts page
-  function joinPlace(place, job) {
-    var ids = selIds();
-    if (!ids.length) { toast('Select an account on the Accounts page first.', true); return; }
-    call('join', { userIds: ids, placeId: String(place), jobId: job || '' }).then(function (r) {
-      $('#place').value = r.placeId; $('#job').value = r.jobId; toast('Launching ' + plural(ids.length, 'account', 'accounts') + '…');
-    }).catch(fail);
-  }
+  function joinPlace(place, job) { startJoin(place, job || ''); }
   function usePlace(place, job) {
-    $('#place').value = String(place); $('#job').value = job || '';
+    setPlace(place); $('#job').value = job || '';
     toast('Place' + (job ? ' and server' : '') + ' set in the launch panel.');
   }
   function copy(text, what) { call('copyText', { text: String(text) }).then(function () { toast('Copied ' + what + '.'); }).catch(fail); }
@@ -1372,10 +1482,10 @@
         h('td', { class: 'jobcell', title: pub ? s.id : s.name, text: pub ? s.id : (s.name || 'Private server') }),
         h('td', null, h('span', { class: 'pill' + (pub ? '' : ' valid'), text: pub ? 'Public' : 'VIP' })),
         h('td', { text: s.playing + ' / ' + s.maxPlayers }),
-        h('td', { class: 'score', title: s.scoreTip || (pub ? '' : 'Private servers are not scored'), text: s.score === null || s.score === undefined ? '—' : s.block === 'blacklisted' ? 'Blocked' : s.block === 'full' ? 'Full' : String(s.score) }),
-        h('td', { class: 'dim', text: s.ping ? s.ping + ' ms' : '—' }),
-        h('td', { class: 'dim', text: s.fps ? String(s.fps) : '—' }),
-        h('td', { class: 'ell', title: s.region || '', text: s.region || '—' }),
+        h('td', { class: 'score', title: s.scoreTip || (pub ? '' : 'Private servers are not scored'), text: s.score === null || s.score === undefined ? '' : s.block === 'blacklisted' ? 'Blocked' : s.block === 'full' ? 'Full' : String(s.score) }),
+        h('td', { class: 'dim', text: s.ping ? s.ping + ' ms' : '' }),
+        h('td', { class: 'dim', text: s.fps ? String(s.fps) : '' }),
+        h('td', { class: 'ell', title: s.region || '', text: s.region || '' }),
         h('td', null, h('div', { class: 'acts' },
           h('button', { class: 'btn btn-xs btn-primary', on: { click: function (e) { e.stopPropagation(); joinServer(s); } } }, other && pub ? 'Set' : 'Join'),
           h('button', { class: 'btn btn-xs', title: 'Put this place and server in the launch panel', on: { click: function (e) { e.stopPropagation(); usePlace(parseId($('#sv-place').value) || listedPlace(), s.jobId); } } }, 'Use'),
@@ -1443,8 +1553,8 @@
     var sv = G.sv;
     if (sv.busy || sv.finding) { cancelServers(); return; }
     var main = parseId($('#sv-place').value), place = listedPlace();
-    if (!place) { toast('Enter a numeric Place ID first.', true); return; }
-    if (main) $('#place').value = String(main);
+    if (!place) { toast("Enter a game's Place ID first.", true); return; }
+    if (main) setPlace(main);
     sv.run++; sv.servers = []; sv.loaded = true; sv.error = ''; sv.note = ''; sv.more = null; sv.sel = null; sv.listed = place; sv.busy = true; sv.vipBusy = false;
     renderServers();
     loadServerPages(sv.run, place, null, 0);
@@ -1504,7 +1614,7 @@
 
   function findPlayer() {
     var sv = G.sv, name = $('#sv-user').value.trim(), place = listedPlace();
-    if (!place) { toast('Enter a numeric Place ID first.', true); return; }
+    if (!place) { toast("Enter a game's Place ID first.", true); return; }
     if (!name) { toast('Enter the username to look for.', true); return; }
     call('serversFindPlayer', { username: name, placeId: place }).then(function () {
       sv.run++; sv.servers = []; sv.loaded = true; sv.error = ''; sv.note = ''; sv.more = null; sv.listed = place; sv.busy = false; sv.finding = true; sv.findText = 'looking up ' + name + '…'; renderServers();
@@ -1521,8 +1631,8 @@
         body.appendChild(h('tr', null,
           h('td', { class: 'ell', title: g.name, text: g.name }),
           h('td', { class: 'cell-mono', text: String(g.placeId) }),
-          h('td', { class: 'dim', text: g.players !== undefined ? fmt(g.players) : '—' }),
-          h('td', { class: 'dim', text: g.likeRatio !== undefined && g.likeRatio !== null ? g.likeRatio + '%' : '—' }),
+          h('td', { class: 'dim', text: g.players !== undefined ? fmt(g.players) : '' }),
+          h('td', { class: 'dim', text: g.likeRatio !== undefined && g.likeRatio !== null ? g.likeRatio + '%' : '' }),
           h('td', null, h('div', { class: 'acts' }, actions(g)))));
       });
       box.appendChild(h('div', { class: 'wrap-x' }, h('table', { class: 't' },
@@ -1567,7 +1677,7 @@
   function gameButtons(g, extra) {
     var out = [
       h('button', { class: 'btn btn-xs btn-primary', on: { click: function () { joinPlace(g.placeId, ''); } } }, 'Join'),
-      h('button', { class: 'btn btn-xs', title: 'Put this place in the launch panel', on: { click: function () { usePlace(g.placeId, ''); } } }, 'Use'),
+      h('button', { class: 'btn btn-xs', title: 'Put this place in the launch panel', on: { click: function () { usePlace(g.placeId, ''); showView('accounts'); } } }, 'Use'),
       h('button', { class: 'btn btn-xs', on: { click: function () { call('favoriteAdd', { placeId: g.placeId, name: g.name || 'Game' }).then(function (r) { toast(r.added ? 'Added to favorites.' : 'Already in your favorites.'); }).catch(fail); } } }, '☆ Favorite'),
       h('button', { class: 'btn btn-xs', on: { click: function () { copyMenu(g); } } }, 'Copy…')
     ];
@@ -1639,7 +1749,7 @@
       var ref = { index: g.index, placeId: g.placeId };
       return [
         h('button', { class: 'btn btn-xs btn-primary', on: { click: function () { call('favoriteUse', ref).then(function (r) { joinPlace(r.placeId, r.jobId); }).catch(fail); } } }, g.vip ? 'Join (VIP)' : 'Join'),
-        h('button', { class: 'btn btn-xs', title: 'Put this place in the launch panel', on: { click: function () { call('favoriteUse', ref).then(function (r) { usePlace(r.placeId, r.jobId); }).catch(fail); } } }, 'Use'),
+        h('button', { class: 'btn btn-xs', title: 'Put this place in the launch panel', on: { click: function () { call('favoriteUse', ref).then(function (r) { usePlace(r.placeId, r.jobId); showView('accounts'); }).catch(fail); } } }, 'Use'),
         h('button', { class: 'btn btn-xs', on: { click: function () {
           askText({ title: 'Rename favorite', label: 'Name', value: g.name, max: 100, ok: 'Rename' }).then(function (v) {
             if (v === null || !v.trim()) return;
@@ -1657,7 +1767,7 @@
   }
   function favoriteCurrent() {
     var place = parseId($('#place').value);
-    if (!place) { toast('Put a numeric Place ID in the launch panel first.', true); return; }
+    if (!place) { toast("Enter a game's Place ID in the launch panel first.", true); return; }
     call('favoriteAddCurrent', { placeId: place, jobId: $('#job').value }).then(function (r) { G.fv.items = r.list.favorites; renderFavorites(); toast(r.added ? 'Added to favorites.' : 'Already in your favorites.'); }).catch(fail);
   }
 
@@ -1672,7 +1782,7 @@
   }
   function universeFromPlace() {
     var place = parseId($('#un-place').value);
-    if (!place) { toast('Enter a numeric Place ID first.', true); return; }
+    if (!place) { toast("Enter a game's Place ID first.", true); return; }
     var args = { placeId: place }, a = actorId(); if (a !== null) args.userId = a;
     call('universeOf', args).then(function (r) { $('#un-id').value = r.universeId; toast('Universe ID found.'); }).catch(fail);
   }
@@ -1901,7 +2011,11 @@
     $('#bulk-group').addEventListener('click', doGroup);
     $('#bulk-check').addEventListener('click', doCheck);
     $('#bulk-remove').addEventListener('click', doRemove);
-    $('#bulk-launch').addEventListener('click', openPlanner);
+    $('#bulk-clear').addEventListener('click', clearSelection);
+    $('#btn-relogin').addEventListener('click', startBrowserLogin);
+    $('#btn-tray').addEventListener('click', function () { call('closeTray').then(function () { toast('Closed Roblox in the tray.'); }).catch(fail); });
+    $('#place').addEventListener('input', showPlaceName);
+    $('#btn-choose').addEventListener('click', function () { G.tab = 'games'; showView('games'); });
     $('#btn-waves').addEventListener('click', openPlanner);
     $('#bulk-prio').addEventListener('click', doPriority);
     $('#bulk-win').addEventListener('click', openWindows);
@@ -1936,7 +2050,7 @@
     $('#sv-clearhist').addEventListener('click', clearHistory);
     $('#sv-find').addEventListener('click', findPlayer);
     $('#sv-other').addEventListener('input', function () { if (G.sv.loaded) renderServers(); });
-    $('#sv-place').addEventListener('change', function () { var p = parseId(this.value); if (p) $('#place').value = String(p); });
+    $('#sv-place').addEventListener('change', function () { var p = parseId(this.value); if (p) setPlace(p); });
     enter('#sv-place', loadServers); enter('#sv-other', loadServers); enter('#sv-user', findPlayer);
     $('#gm-search').addEventListener('click', function () { searchGames(0, true); });
     enter('#gm-term', function () { searchGames(0, true); });
@@ -2031,6 +2145,12 @@
     return t.tagName === 'INPUT' && t.type !== 'checkbox' && t.type !== 'radio' && t.type !== 'button';
   }
 
+  function setSelection(ids) {
+    S.selected = {}; ids.forEach(function (id) { S.selected[id] = true; });
+    renderAccounts(); renderLaunch(); renderBackupScope();
+  }
+  function clearSelection() { setSelection([]); }
+
   function onKey(e) {
     var ctrl = e.ctrlKey || e.metaKey, k = e.key;
     if (dialogOpen()) {
@@ -2043,18 +2163,20 @@
     if (k === 'F5') e.preventDefault();
     if (ctrl && (k === 'f' || k === 'F')) { e.preventDefault(); showView('accounts'); var s = $('#search'); s.focus(); s.select(); return; }
     if (k === 'Escape' && e.target === $('#search')) { if (S.query) { e.preventDefault(); $('#search').value = ''; S.query = ''; renderAccounts(); } else $('#search').blur(); return; }
-    if (typing(e.target) || S.view !== 'accounts') return;
+    if (S.view !== 'accounts') return;
+    if (k === 'Enter') { // Ctrl+Enter from anywhere on the page; plain Enter only in the Place and Job fields
+      if (ctrl || e.target === $('#place') || e.target === $('#job')) { e.preventDefault(); if (!e.repeat) doJoin(); }
+      return;
+    }
+    if (typing(e.target)) return;
 
-    if (ctrl && (k === 'd' || k === 'D')) { e.preventDefault(); doFavorite(); }
+    if (ctrl && (k === 'a' || k === 'A')) { e.preventDefault(); setSelection(visibleOrder()); }
+    else if (k === 'Escape') { if (selIds().length) { e.preventDefault(); clearSelection(); } }
+    else if (ctrl && (k === 'd' || k === 'D')) { e.preventDefault(); doFavorite(); }
     else if (k === 'F5') doCheck();
     else if (ctrl && (k === 'n' || k === 'N')) { e.preventDefault(); startBrowserLogin(); }
     else if (ctrl && (k === 'i' || k === 'I')) { e.preventDefault(); openAdd('import'); }
     else if (k === 'Delete') { e.preventDefault(); doRemove(); }
-    else if (k === 'Enter') {
-      var t = e.target, btn = t && t.closest ? t.closest('button') : null;
-      if (btn && !btn.classList.contains('rowbtn')) return; // a focused button keeps its own Enter
-      e.preventDefault(); doJoin();
-    }
   }
 
   function trapTab(e) {
@@ -2092,12 +2214,14 @@
       h('div', { class: 'dfoot' }, btns));
     if (!nd.prev) nd.prev = document.activeElement;
     clear(ndOverlay); ndOverlay.appendChild(box); ndOverlay.hidden = false;
-    btns[0].focus();
+    $('#app').inert = true;
+    (btns.filter(function (b, i) { return d.buttons[i].id === d.focus; })[0] || btns[0]).focus();
   }
   function ndFinish() {
     nd.cur = null;
     if (nd.queue.length) { ndShow(); return; }
     ndOverlay.hidden = true; clear(ndOverlay);
+    $('#app').inert = dialogOpen();
     if (nd.prev && nd.prev.focus) nd.prev.focus();
     nd.prev = null;
   }
@@ -2255,7 +2379,7 @@
 
   call('getState').then(function (r) {
     S.accounts = r.accounts; S.hide = r.hide; S.settings = r.settings; S.recent = r.recent || []; S.follow = r.followUser || '';
-    $('#place').value = r.placeId || '';
+    setPlace(r.placeId || '');
     renderAll();
     renderRestore();
   }).catch(fail);

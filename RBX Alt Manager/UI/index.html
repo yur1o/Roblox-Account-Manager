@@ -85,26 +85,26 @@
 
     <div class="chips" role="group" aria-label="Filters" id="chips"></div>
 
-    <div class="bulk" id="bulk" hidden role="toolbar" aria-label="Actions for the selected accounts">
-      <span class="n" id="bulk-n"></span>
-      <button class="btn btn-quiet" id="bulk-fav">★ Favorite</button>
-      <button class="btn btn-quiet" id="bulk-launch">Launch selected…</button>
-      <button class="btn btn-quiet" id="bulk-tags">Tags…</button>
-      <button class="btn btn-quiet" id="bulk-prio">Priority…</button>
-      <button class="btn btn-quiet" id="bulk-win">Windows…</button>
-      <button class="btn btn-quiet" id="bulk-group">Move to group…</button>
-      <button class="btn btn-quiet" id="bulk-check">Check sessions</button>
-      <button class="btn btn-warn" id="bulk-remove">Remove</button>
-    </div>
-
     <section class="runpanel" id="runpanel" aria-label="Launch progress" hidden></section>
     <section class="clientbar" id="clientbar" aria-label="Roblox clients without an account" hidden></section>
 
     <div id="groups"></div>
 
+    <div class="bulk" id="bulk" hidden role="toolbar" aria-label="Actions for the selected accounts">
+      <span class="n" role="status"><span id="bulk-n"></span><small id="bulk-hidden"></small></span>
+      <button class="btn btn-quiet" id="bulk-clear">Clear</button>
+      <button class="btn btn-quiet" id="bulk-fav">Favorite</button>
+      <button class="btn btn-quiet" id="bulk-group">Group…</button>
+      <button class="btn btn-quiet" id="bulk-tags">Tags…</button>
+      <button class="btn btn-quiet" id="bulk-prio">Priority…</button>
+      <button class="btn btn-quiet" id="bulk-win">Windows…</button>
+      <button class="btn btn-quiet" id="bulk-check">Check sessions</button>
+      <button class="btn btn-warn" id="bulk-remove">Remove</button>
+    </div>
+
     <div class="statusbar">
       <span id="status-left" role="status"></span>
-      <span class="hint">F5 check · Ctrl D favorite · Del remove · Enter join</span>
+      <span class="hint">F5 check · Ctrl D favorite · Ctrl A all · Del remove · Ctrl Enter join</span>
     </div>
   </main>
 
@@ -215,10 +215,14 @@
       </div>
     </div>
     <div class="stack">
-      <label class="lbl-col">Place ID<input class="field mono-in" id="place" inputmode="numeric" autocomplete="off" spellcheck="false"></label>
+      <div class="lbl-col">
+        <div class="lbl-row"><label for="place">Place ID</label><button class="link-btn" id="btn-choose">Choose game</button></div>
+        <input class="field mono-in" id="place" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="place-name">
+        <div class="place-name" id="place-name" role="status"></div>
+      </div>
       <label class="lbl-col">Job ID (optional)<input class="field mono-in" id="job" placeholder="Any server" autocomplete="off" spellcheck="false"></label>
     </div>
-    <button class="joinbtn" id="btn-join"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12-7.5z"></path></svg>Join server<kbd>Enter</kbd></button>
+    <button class="joinbtn" id="btn-join"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12-7.5z"></path></svg>Join server<kbd>Ctrl Enter</kbd></button>
     <div class="grid2">
       <button class="btn" id="btn-follow">Follow user</button>
       <button class="btn" id="btn-servers">Server list</button>
@@ -234,6 +238,10 @@
     </div>
     <div class="details" id="details" hidden>
       <div class="lbl" id="details-title"></div>
+      <div class="relogin" id="relogin" hidden>
+        <span>This account needs a new login</span>
+        <button class="btn btn-sm" id="btn-relogin">Log in again</button>
+      </div>
       <label class="lbl-col">Alias<input class="field" id="alias" maxlength="50" autocomplete="off" spellcheck="false"></label>
       <label class="lbl-col">Description<textarea class="field" id="desc" rows="3" maxlength="5000" spellcheck="false"></textarea></label>
       <div class="clientbox" id="clientbox" hidden>
@@ -279,6 +287,12 @@
       </section>
 
       <section class="card">
+        <h2>Multi-Roblox</h2>
+        <div class="srow top"><div><div class="t1">Run several Roblox games at once</div><div class="t2 warn">Use with caution. Roblox doesn't support running several games at once, and some games don't allow alt accounts.</div><div class="t2" id="multi-status" role="status"></div></div><button class="sw" role="switch" aria-checked="false" aria-label="Multi-Roblox" data-setting="multiRoblox"><span></span></button></div>
+        <button class="btn" id="btn-tray" hidden>Close Roblox in the tray</button>
+      </section>
+
+      <section class="card">
         <h2>Sessions</h2>
         <div class="srow top"><div><div class="t1">Check all sessions every 6 hours</div><div class="t2">One account at a time, stops if Roblox rate-limits.</div></div><button class="sw" role="switch" aria-checked="false" aria-label="Check all sessions every 6 hours" data-setting="periodicSessionCheck"><span></span></button></div>
         <div class="srow top"><div><div class="t1">Auto cookie refresh</div><div class="t2 warn">Signs accounts unused for 20+ days out of every other device.</div></div><button class="sw" role="switch" aria-checked="false" aria-label="Auto cookie refresh" data-setting="autoCookieRefresh"><span></span></button></div>
@@ -288,19 +302,18 @@
       <section class="card" id="card-security">
         <h2>Security</h2>
         <div class="infobox">
-          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path id="enc-shackle" d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>
           <div><b id="enc-title">Locked to your Windows account</b><span id="enc-sub">Other Windows users on this PC can't read your accounts.</span></div>
         </div>
         <div class="btnrow">
           <button class="btn" id="btn-encryption" title="Choose how your account file is locked">Change encryption method…</button>
           <button class="btn btn-warn" id="btn-clearpw">Clear saved passwords</button>
         </div>
-        <div class="t2">Changing the encryption method asks for your current password first if you use one.</div>
+        <div class="hint2">Changing the encryption method asks for your current password first if you use one.</div>
       </section>
 
       <section class="card" id="card-advanced">
         <h2>Advanced</h2>
-        <div class="srow top"><div><div class="t1">Multi-Roblox</div><div class="t2 warn">Roblox doesn't support running several clients.</div><div class="t2" id="multi-status" role="status"></div></div><button class="sw" role="switch" aria-checked="false" aria-label="Multi-Roblox" data-setting="multiRoblox"><span></span></button></div>
         <div class="srow top"><div><div class="t1">Local web API</div><div class="t2" id="web-sub">Password required · port <span class="mono" id="web-port">7963</span></div></div><button class="sw" role="switch" aria-checked="false" aria-label="Local web API" data-setting="webApi"><span></span></button></div>
         <div class="srow top"><div><div class="t1">Account Control</div><div class="t2 warn">Needs a third-party script executor. Ban risk.</div></div><button class="sw" role="switch" aria-checked="false" aria-label="Account Control" data-setting="accountControl"><span></span></button></div>
         <div class="srow top"><div><div class="t1">Use classic window</div><div class="t2">The older desktop window. Applies after you restart the app.</div></div><button class="sw" role="switch" aria-checked="false" aria-label="Use classic window" data-setting="classicWindow"><span></span></button></div>

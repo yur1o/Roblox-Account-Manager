@@ -125,7 +125,7 @@ namespace RBX_Alt_Manager.Classes
             if (Running > 0) L.Add($"{Running} {(Running == 1 ? "account is" : "accounts are")} skipped because {(Running == 1 ? "it is" : "they are")} already running.");
             if (Over > 0) L.Add($"{Over} {(Over == 1 ? "account is" : "accounts are")} not scheduled: a run is limited to {MaxAccounts} accounts.");
 
-            L.Add("Launches already running are never closed. If Roblox rate-limits a launch the run waits longer, retries once, then stops.");
+            L.Add("If Roblox rate-limits a launch the run waits longer, retries once, then stops.");
 
             return string.Join(" ", L);
         }

@@ -44,6 +44,15 @@ namespace RBX_Alt_Manager.Classes
                     Wall.Apply(ReadLayout(A));
                     return Task.FromResult<object>(new { });
 
+                case "closeTray":
+                {
+                    int Closed = ClientTracker.CloseTray();
+
+                    if (Closed == 0) throw new BridgeException("Roblox isn't waiting in the tray. Close its open windows instead.");
+
+                    return Task.FromResult<object>(new { closed = Closed });
+                }
+
                 default: return null;
             }
         }

@@ -21,6 +21,7 @@ namespace RBX_Alt_Manager.Classes
             public MessageBoxButtons Buttons = MessageBoxButtons.OK;
             public MessageBoxIcon Icon = MessageBoxIcon.None;
             public IWin32Window Owner;
+            public bool DefaultNo; // Yes/No questions that destroy something: focus starts on No
         }
 
         public struct Answer { public DialogResult Result; public bool Remember; }
@@ -102,7 +103,9 @@ namespace RBX_Alt_Manager.Classes
 
             string Body = R.Heading != null ? $"{R.Heading}\n{R.Text}" : R.Text;
 
-            return new Answer { Result = R.Owner != null ? MessageBox.Show(R.Owner, Body, R.Title, R.Buttons, R.Icon) : MessageBox.Show(Body, R.Title, R.Buttons, R.Icon) };
+            MessageBoxDefaultButton Default = R.DefaultNo ? MessageBoxDefaultButton.Button2 : MessageBoxDefaultButton.Button1;
+
+            return new Answer { Result = R.Owner != null ? MessageBox.Show(R.Owner, Body, R.Title, R.Buttons, R.Icon, Default) : MessageBox.Show(Body, R.Title, R.Buttons, R.Icon, Default) };
         }
 
         // ---- in-page modal ----
@@ -179,6 +182,7 @@ namespace RBX_Alt_Manager.Classes
                     text = Clean(R.Text, 6000),
                     icon = R.Icon == MessageBoxIcon.Error ? "error" : R.Icon == MessageBoxIcon.Warning ? "warn" : R.Icon == MessageBoxIcon.Question ? "question" : R.Icon == MessageBoxIcon.Information ? "info" : "none",
                     remember = R.Remember,
+                    focus = R.DefaultNo ? "no" : null,
                     buttons = Choices.Select(c => new { id = c.Id, label = c.Label }),
                     cancel = new[] { "cancel", "no", "ignore", "ok" }.FirstOrDefault(i => P.Valid.Contains(i)) // what Escape answers
                 });
