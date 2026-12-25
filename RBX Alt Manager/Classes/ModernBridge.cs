@@ -351,6 +351,8 @@ namespace RBX_Alt_Manager.Classes
 
                 case "remove": return new { removed = AM.RemoveAccounts(NonEmpty(Accounts(A))) };
 
+                case "undoRemove": return new { restored = AM.UndoRemove() };
+
                 case "checkSessions":
                 {
                     List<Account> Targets = NonEmpty(Accounts(A));
@@ -407,7 +409,7 @@ namespace RBX_Alt_Manager.Classes
                 case "placeName":
                 {
                     long PlaceId = Id(A, "placeId");
-                    string Name = null;
+                    string Name = null, Icon = null;
 
                     if (PlaceId <= 0) throw new BridgeException("Invalid value.");
 
@@ -418,10 +420,12 @@ namespace RBX_Alt_Manager.Classes
                         await Task.WhenAny(Found.WaitForDetails(), Task.Delay(8000));
 
                         Name = Found.Details?.name;
+
+                        if (!AccountManager.General.Get<bool>("DisableImages")) Icon = SafeImage(Found.ImageUrl);
                     }
                     catch (Exception x) { Program.Logger.Warn($"Place name lookup failed: {x.GetType().Name}"); }
 
-                    return new { placeId = PlaceId, name = string.IsNullOrEmpty(Name) || Name == "Unknown" ? null : Name };
+                    return new { placeId = PlaceId, name = string.IsNullOrEmpty(Name) || Name == "Unknown" ? null : Name, icon = Icon };
                 }
 
                 case "getActivity": return new { enabled = ActivityLog.Enabled, entries = Activity() };

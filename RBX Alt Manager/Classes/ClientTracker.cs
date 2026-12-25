@@ -537,7 +537,7 @@ namespace RBX_Alt_Manager.Classes
 
                 if (Acc == null) Why = "the account was removed";
                 else if (!On || Setting("ClientsPause")) Why = "automatic recovery was turned off";
-                else if (!MultiActive()) Why = "Multi Roblox is not active";
+                else if (!MultiActive()) Why = "Multi-Roblox is not active";
                 else if (P.Kind == "rejoin" && (Live == null ? !P.ClientGone : Live.State != LogState.Disconnected)) Why = "the client recovered or was closed";
                 else if (P.Kind == "relaunch" && Live != null) Why = "the account is running again";
                 else

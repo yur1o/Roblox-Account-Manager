@@ -153,6 +153,17 @@ namespace RBX_Alt_Manager.Classes
             return true;
         }
 
+        // The window is being closed: every open question gets its Escape answer, so none of them comes back as a classic box on the way out.
+        internal static void CancelAll(ModernShell Shell)
+        {
+            foreach (var Item in Waiting.Where(w => !w.Value.Done).ToList())
+            {
+                Item.Value.Button = new[] { "cancel", "no", "ignore", "ok" }.FirstOrDefault(Item.Value.Valid.Contains) ?? Item.Value.Valid[0];
+                Item.Value.Acked = Item.Value.Done = true;
+                Shell.PostEvent("dialogClose", new { id = Item.Key });
+            }
+        }
+
         // Shows the modal in the page and runs a nested message loop until it is answered. The loop (DoEvents + WaitMessage) keeps the UI thread pumping,
         // which is what delivers WebView2's reply; a modal ShowDialog is not used because it would disable the very window that hosts the page.
         private static bool TryModern(Request R, out Answer Result)

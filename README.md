@@ -30,7 +30,7 @@ This version keeps the original app's features and data files, and adds a new in
 - Each running Roblox client is matched to its account, with CPU and RAM use
 - Hide, show, minimize or restore client windows
 - Live page: a wall of live client views. Click one to play it inside the app window; the others stay hidden behind it
-- Optional crash relaunch and auto-rejoin after a lost connection, with limits per hour (off by default, needs Multi Roblox)
+- Optional crash relaunch and auto-rejoin after a lost connection, with limits per hour (off by default, needs Multi-Roblox)
 
 **Servers**
 - Server list with a score from players, ping and FPS, "Best first" sort and "Join best server"
@@ -41,7 +41,7 @@ This version keeps the original app's features and data files, and adds a new in
 
 **Fixes**
 - Joining works with Roblox's current authentication-ticket request
-- Multi Roblox holds Roblox's single-instance lock correctly and waits if Roblox is already open
+- Multi-Roblox holds Roblox's single-instance lock correctly and waits if Roblox is already open
 - Launches no longer hang waiting for the game to close
 - Client detection works with Roblox's current `roblox-player:` launch format
 
@@ -61,14 +61,14 @@ This version keeps the original app's features and data files, and adds a new in
 
 **Upgrading from the original 3.x:** close the app, back up your whole folder, then extract the release zip over it (it holds only program files). Your `AccountData.json`, settings and themes are kept as they are.
 
-## Multi Roblox
+## Multi-Roblox
 
-Multi Roblox lets several Roblox clients run at once. It is off by default: turn it on in **Settings**. The sidebar shows its state:
+Multi-Roblox lets several Roblox clients run at once. It is off by default: turn it on in **Settings**. The sidebar shows its state:
 
 - **Active**: working
 - **Waiting**: Roblox was already open; close every Roblox window and it switches to Active
 
-Crash relaunch and auto-rejoin only work while Multi Roblox is active.
+Crash relaunch and auto-rejoin only work while Multi-Roblox is active.
 
 ## Warnings
 

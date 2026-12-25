@@ -362,9 +362,7 @@ namespace RBX_Alt_Manager
 
             if (Data.Length > 0)
             {
-                var Header = new ReadOnlySpan<byte>(Data, 0, Cryptography.RAMHeader.Length);
-
-                if (Header.SequenceEqual(Cryptography.RAMHeader))
+                if (Cryptography.IsLocked(Data))
                 {
                     if (Hash == null)
                     {
@@ -401,9 +399,7 @@ namespace RBX_Alt_Manager
 
             if (!EnteredPassword && !Parsed && AccountsList.Count == 0 && File.Exists($"{SaveFilePath}.backup") && File.ReadAllBytes($"{SaveFilePath}.backup") is byte[] BackupData && BackupData.Length > 0)
             {
-                var Header = new ReadOnlySpan<byte>(BackupData, 0, Cryptography.RAMHeader.Length);
-
-                if (Header.SequenceEqual(Cryptography.RAMHeader) && Dialogs.Show("The existing backup file is password-locked, would you like to attempt to load it?", "Roblox Account Manager", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                if (Cryptography.IsLocked(BackupData) && Dialogs.Show("The existing backup file is password-locked, would you like to attempt to load it?", "Roblox Account Manager", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
                 {
                     if (File.Exists(SaveFilePath))
                     {
@@ -540,9 +536,7 @@ namespace RBX_Alt_Manager
 
                     if (Data.Length > 0)
                     {
-                        var Header = new ReadOnlySpan<byte>(Data, 0, Cryptography.RAMHeader.Length);
-
-                        if (Header.SequenceEqual(Cryptography.RAMHeader))
+                        if (Cryptography.IsLocked(Data))
                         {
                             if (Hash == null)
                             {
@@ -1428,7 +1422,7 @@ namespace RBX_Alt_Manager
             StartupRan = true;
 
             if (!UpdateMultiRoblox() && !General.Get<bool>("HideRbxAlert"))
-                Dialogs.Show("Roblox is currently running. Multi Roblox will activate by itself once Roblox is closed.", "Roblox Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Dialogs.Show("Roblox is currently running. Multi-Roblox will activate by itself once Roblox is closed.", "Roblox Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
             if (AccountControl.Get<bool>("StartOnLaunch") && AccountControl.Get<bool>("Enabled"))
                 LaunchNexus.PerformClick();
@@ -1446,6 +1440,32 @@ namespace RBX_Alt_Manager
         }
 
         private void Remove_Click(object sender, EventArgs e) => RemoveAccounts(SelectedList());
+
+        // the last removal, kept in memory only (never written) so it can be undone for a few seconds
+        private List<(int Index, Account Account)> Removed;
+        private readonly System.Windows.Forms.Timer ForgetRemoved = new System.Windows.Forms.Timer { Interval = 15000 };
+
+        // Puts the last removed accounts back where they were. Returns how many came back.
+        public int UndoRemove()
+        {
+            ForgetRemoved.Stop();
+
+            var Back = Removed?.Where(r => !AccountsList.Any(a => a.UserID == r.Account.UserID)).ToList(); // one may have been added again since
+            Removed = null;
+
+            if (Back == null || Back.Count == 0) return 0;
+
+            foreach (var r in Back) // ascending, so every index is the original one again
+            {
+                AccountsList.Insert(Math.Min(r.Index, AccountsList.Count), r.Account);
+                ActivityLog.Write("added", r.Account, "undo");
+            }
+
+            RefreshView();
+            SaveAccounts(true, true);
+
+            return Back.Count;
+        }
 
         // Shared by the classic Remove button / context menu and the modern UI. Asks first; returns true when the accounts were removed.
         public bool RemoveAccounts(List<Account> Targets)
@@ -1472,6 +1492,12 @@ namespace RBX_Alt_Manager
 
             if (result != DialogResult.Yes) return false;
 
+            ForgetRemoved.Stop();
+            ForgetRemoved.Tick -= Forget;
+            ForgetRemoved.Tick += Forget;
+            Removed = Targets.Select(a => (Index: AccountsList.IndexOf(a), Account: a)).Where(r => r.Index >= 0).OrderBy(r => r.Index).ToList();
+            ForgetRemoved.Start();
+
             foreach (Account acc in Targets)
             {
                 AccountsList.Remove(acc);
@@ -1483,6 +1509,12 @@ namespace RBX_Alt_Manager
             SaveAccounts(false, true); // the list may now be empty, which must still be saved
 
             return true;
+        }
+
+        private void Forget(object sender, EventArgs e)
+        {
+            ForgetRemoved.Stop();
+            Removed = null;
         }
 
         private async void Add_Click(object sender, EventArgs e)
@@ -1610,7 +1642,7 @@ namespace RBX_Alt_Manager
                     string res = await Accounts[0].JoinServer(PlaceId, Job, false, VIPServer);
 
                     if (!res.Contains("Success"))
-                        Dialogs.Show(res);
+                        ShowLaunchError(Accounts[0], res);
                 }
             }).Start();
 
@@ -1648,8 +1680,19 @@ namespace RBX_Alt_Manager
                 string res = await Targets[0].JoinServer(UserId, "", true);
 
                 if (!res.Contains("Success"))
-                    Dialogs.Show(res);
+                    ShowLaunchError(Targets[0], res);
             }
+        }
+
+        // The classic window shows JoinServer's text as it is. The modern window words it for players and offers "Log in again" for an expired login.
+        private void ShowLaunchError(Account Acc, string Result)
+        {
+            ModernShell Host = ModernHost;
+
+            if (Host == null) Dialogs.Show(Result);
+            else if (Result.Contains("already being launched")) Dialogs.Show("That account is already being launched."); // JoinServer's text has the username in it
+            else if (LaunchPlanner.Classify(Result) == LaunchPlanner.Outcome.AccountProblem) Host.PostEvent("needsLogin", new { userId = Acc.UserID });
+            else Dialogs.Show(LaunchPlanner.Reason(Result));
         }
 
         private void ServerList_Click(object sender, EventArgs e)

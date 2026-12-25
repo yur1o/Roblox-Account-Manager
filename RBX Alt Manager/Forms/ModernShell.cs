@@ -366,6 +366,8 @@ namespace RBX_Alt_Manager.Forms
             {
                 e.Cancel = true;
 
+                if (!Asking) Dialogs.CancelAll(this); // not while the close question itself is up
+
                 if (e.CloseReason == CloseReason.UserClosing && !ConfirmClose()) return;
 
                 AccountManager.Instance?.Close();

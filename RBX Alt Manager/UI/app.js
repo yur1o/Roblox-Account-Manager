@@ -75,9 +75,10 @@
   var S = {
     view: 'accounts', accounts: [], hide: false, settings: {}, recent: [], statusText: '',
     selected: {}, anchor: null, filter: 'all', query: '', place: '', follow: '', profiles: [], run: null, cancelling: false,
-    actFilter: 'all', activity: [], actEnabled: true, restoreFile: null, scope: 'all'
+    actFilter: 'all', activity: [], actEnabled: true, restoreFile: null, scope: 'all',
+    tags: Object.create(null), collapsed: Object.create(null), roving: null
   };
-  var toastTimer = null;
+  try { JSON.parse(localStorage.getItem('collapsed') || '[]').forEach(function (k) { S.collapsed[k] = true; }); } catch (e) { }
 
   function selIds() { return S.accounts.filter(function (a) { return S.selected[a.userId]; }).map(function (a) { return a.userId; }); }
   function selAccounts() { return S.accounts.filter(function (a) { return S.selected[a.userId]; }); }
@@ -86,11 +87,32 @@
   function initial(a) { var t = (a.alias || a.username || '?').trim(); return (t.charAt(0) || '?').toUpperCase(); }
   function palette(a) { return 'av' + (a.userId % 4); }
 
-  function toast(text, isErr) {
+  // Errors and toasts with an action stay 10 seconds; every toast waits while it is hovered or focused.
+  var toastTimer = null, toastLeft = 0, toastAt = 0;
+  function toast(text, isErr, action) {
     var t = $('#toast');
-    t.textContent = text; t.title = text; t.className = isErr ? 'err' : ''; t.hidden = false; // title: the live view cuts long ones off
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { t.hidden = true; }, isErr ? 6000 : 3500);
+    clear(t);
+    t.setAttribute('role', isErr ? 'alert' : 'status');
+    t.className = isErr ? 'err' : '';
+    var hide = function () { pauseToast(); t.hidden = true; };
+    append(t, [h('span', { class: 'tx', text: text, title: text }), // title: the live view cuts long ones off
+      action ? h('button', { type: 'button', on: { click: function () { hide(); action.run(); } } }, action.label) : null,
+      isErr ? h('button', { type: 'button', class: 'x', 'aria-label': 'Close', on: { click: hide } }, svg('M6 6l12 12M18 6 6 18')) : null]);
+    t.hidden = false;
+    pauseToast();
+    toastLeft = isErr || action ? 10000 : 3500;
+    resumeToast();
+  }
+  function pauseToast() {
+    if (!toastTimer) return;
+    clearTimeout(toastTimer); toastTimer = null;
+    toastLeft = Math.max(1000, toastLeft - (Date.now() - toastAt));
+  }
+  function resumeToast() {
+    var t = $('#toast');
+    if (toastTimer || t.hidden || t.matches(':hover') || t.contains(document.activeElement)) return;
+    toastAt = Date.now();
+    toastTimer = setTimeout(function () { toastTimer = null; t.hidden = true; }, toastLeft);
   }
   function fail(e) { toast(e && e.message ? e.message : 'Something went wrong.', true); }
 
@@ -118,11 +140,11 @@
 
   // ---------- filtering and grouping ----------
   function matches(a) {
-    var f = S.filter;
+    var f = S.filter, tags = Object.keys(S.tags);
     if (f === 'fav' && !a.favorite) return false;
     if (f === 'expired' && a.sessionStatus !== 'Expired') return false;
     if (f === 'ingame' && !inGame(a)) return false;
-    if (f.indexOf('tag:') === 0 && (a.tags || []).indexOf(f.slice(4)) < 0) return false;
+    if (tags.length && !(a.tags || []).some(function (t) { return S.tags[t]; })) return false;
     var q = S.query.trim().toLowerCase();
     if (!q) return true;
     var hay = [a.username, a.alias, a.description, a.group].concat(a.tags || []).concat((a.customFields || []).map(function (f) { return f.value; }));
@@ -139,7 +161,10 @@
     return keys.map(function (k) { return { key: k, title: groupTitle(k), items: map[k] }; });
   }
   function visible() { return S.accounts.filter(matches); }
-  function visibleOrder() { var out = []; groups(visible()).forEach(function (g) { g.items.forEach(function (a) { out.push(a.userId); }); }); return out; }
+  function filtering() { return S.filter !== 'all' || !!S.query.trim() || Object.keys(S.tags).length > 0; }
+  function folded(key) { return !!S.collapsed[key] && !filtering(); } // a search or filter shows its matches in every group
+  // the rows on screen, top to bottom: collapsed groups have none
+  function visibleOrder() { var out = []; groups(visible()).forEach(function (g) { if (!folded(g.key)) g.items.forEach(function (a) { out.push(a.userId); }); }); return out; }
 
   // ---------- rendering: accounts ----------
   function renderAll() { renderNav(); renderAccounts(); renderLaunch(); renderSettings(); renderBackupScope(); renderLive(); }
@@ -149,15 +174,47 @@
   function renderNav() {
     $('#nav-count').textContent = S.accounts.length ? String(S.accounts.length) : '';
     var st = S.settings || {};
-    $('#foot-web').textContent = st.webApi ? 'On' : 'Off';
+    $('#foot-web').hidden = !st.webApi;
     var ms = multiLabel(st);
     $('#foot-multi').textContent = ms; $('#multi-status').textContent = st.multiRoblox ? 'Status: ' + ms + (st.multiState === 'waiting' ? '. It switches on by itself as soon as the running Roblox is closed.' : '') : '';
-    $('#foot-ctl').textContent = st.accountControl ? 'On' : 'Off';
+    $('#foot-ctl').hidden = !st.accountControl;
     $('#btn-tray').hidden = !(st.multiRoblox && st.multiState === 'waiting');
   }
 
   function chip(text, key, extra) {
     return h('button', { class: 'chip ' + (extra || ''), 'aria-pressed': S.filter === key ? 'true' : 'false', data: { fk: 'chip:' + key }, on: { click: function () { S.filter = key; renderAccounts(); } } }, text);
+  }
+
+  function showExpired() { S.filter = 'expired'; S.tags = Object.create(null); S.query = ''; $('#search').value = ''; renderAccounts(); }
+
+  // The Tags and View menus are fixed elements (an open menu survives a redraw); only their contents are updated.
+  function renderMenus() {
+    var tags = Object.create(null);
+    S.accounts.forEach(function (a) { (a.tags || []).forEach(function (t) { tags[t] = (tags[t] || 0) + 1; }); });
+    var names = Object.keys(tags).sort(), list = $('#tag-list');
+    Object.keys(S.tags).forEach(function (t) { if (!tags[t]) delete S.tags[t]; });
+    clear(list);
+    names.forEach(function (t) {
+      list.appendChild(h('label', null, h('input', { type: 'checkbox', checked: !!S.tags[t], data: { fk: 'tag:' + t }, on: { change: function (e) {
+        if (e.target.checked) S.tags[t] = true; else delete S.tags[t];
+        renderAccounts();
+      } } }), h('span', { class: 'tn', text: t, title: t }), h('span', { class: 'dim', text: String(tags[t]) })));
+    });
+    if (!names.length) list.appendChild(h('p', { class: 'cf-empty', text: 'No tags yet.' }));
+    var picked = Object.keys(S.tags).sort();
+    $('#tags-label').textContent = picked.length ? 'Tags: ' + picked[0] + (picked.length > 1 ? ' +' + (picked.length - 1) : '') : 'Tags';
+    $('#btn-tags').classList.toggle('on', !!picked.length);
+    $('#tags-clear').disabled = !picked.length;
+
+    var fields = fieldNames(), col = custColumn(), sel = $('#view-col');
+    if (col && fields.indexOf(col) < 0) fields.push(col);
+    $('#view-prio').checked = !!(S.settings && S.settings.sortPriority);
+    $('#view-col-box').hidden = !fields.length;
+    if (document.activeElement !== sel) {
+      clear(sel);
+      append(sel, [h('option', { value: '', text: 'None' }), fields.map(function (n) { return h('option', { value: n, text: n }); })]);
+      sel.value = col;
+    }
   }
 
   function renderAccounts() {
@@ -169,30 +226,14 @@
 
     var sub = $('#acc-sub'); clear(sub);
     sub.appendChild(document.createTextNode(total + ' saved'));
-    if (expired) { sub.appendChild(document.createTextNode(' · ')); sub.appendChild(h('button', { class: 'link-btn warn', data: { fk: 'sub-expired' }, title: 'Show these accounts', on: { click: function () { S.filter = 'expired'; renderAccounts(); } } }, expired + (expired === 1 ? ' needs a new login' : ' need a new login'))); }
-
-    var tags = {};
-    all.forEach(function (a) { (a.tags || []).forEach(function (t) { tags[t] = (tags[t] || 0) + 1; }); });
-    var tagNames = Object.keys(tags).sort().slice(0, 10);
-    if (S.filter.indexOf('tag:') === 0 && !tags[S.filter.slice(4)]) S.filter = 'all';
+    if (expired) { sub.appendChild(document.createTextNode(' · ')); sub.appendChild(h('button', { class: 'link-btn warn', data: { fk: 'sub-expired' }, title: 'Show these accounts', on: { click: showExpired } }, expired + (expired === 1 ? ' needs a new login' : ' need a new login'))); }
 
     var chips = $('#chips'); clear(chips);
     chips.appendChild(chip('All ' + total, 'all'));
     chips.appendChild(chip('★ Favorites ' + favs, 'fav'));
     chips.appendChild(chip('Expired ' + expired, 'expired', 'warn'));
     chips.appendChild(chip('In game ' + ingame, 'ingame'));
-    if (tagNames.length) chips.appendChild(h('span', { class: 'sep' }));
-    tagNames.forEach(function (t) { chips.appendChild(chip('# ' + t, 'tag:' + t, 'tag')); });
-    var byPrio = !!(S.settings && S.settings.sortPriority), names = fieldNames(), col = custColumn();
-    chips.appendChild(h('span', { class: 'sep' }));
-    chips.appendChild(h('button', { class: 'chip', data: { fk: 'prio' }, 'aria-pressed': byPrio ? 'true' : 'false', title: 'List the highest launch priority first in each group', on: { click: function () { setSetting('sortPriority', !byPrio); } } }, '\u2193 Priority first'));
-    if (col && names.indexOf(col) < 0) names.push(col);
-    if (names.length) {
-      var colSel = h('select', { class: 'field', 'aria-label': 'Show a custom field as a column' }, h('option', { value: '', text: 'Field column: none' }), names.map(function (n) { return h('option', { value: n, text: 'Field column: ' + n }); }));
-      colSel.value = col;
-      colSel.addEventListener('change', function () { setSetting('customColumn', colSel.value); });
-      chips.appendChild(colSel);
-    }
+    renderMenus();
 
     var root = $('#groups'); clear(root);
     var vis = visible();
@@ -212,11 +253,9 @@
       root.appendChild(h('div', { class: 'empty' },
         h('h2', { text: 'No accounts match' }),
         h('p', { text: 'Nothing fits the current search or filter.' }),
-        h('div', { class: 'row' }, h('button', { class: 'btn', on: { click: function () { S.query = ''; $('#search').value = ''; S.filter = 'all'; renderAccounts(); } } }, 'Clear search and filters'))));
+        h('div', { class: 'row' }, h('button', { class: 'btn', on: { click: function () { S.query = ''; $('#search').value = ''; S.filter = 'all'; S.tags = Object.create(null); renderAccounts(); } } }, 'Clear search and filters'))));
     } else {
-      var wrap = h('div', { class: 'stack' });
-      groups(vis).forEach(function (g) { wrap.appendChild(groupSection(g)); });
-      root.appendChild(wrap);
+      root.appendChild(accountTable(vis));
     }
     renderStatus();
     if (fk) $$('[data-fk]').some(function (el) { if (el.dataset.fk !== fk) return false; el.focus({ preventScroll: true }); return true; });
@@ -242,29 +281,27 @@
     if (p) return { cls: 'online', text: p.kind === 'rejoin' ? 'Rejoining' : 'Relaunching', tip: 'Starts in about ' + dur(Math.max(0, (p.due - Date.now()) / 1000)) };
     var e = CL.exits.filter(function (x) { return x.userId === a.userId; })[0];
     if (e) return { cls: e.kind === 'crashed' ? 'crashed' : '', text: cap1(e.kind), tip: cap1(e.kind) + ' ' + rel(e.at) + ' after ' + dur(e.seconds) + (e.reason ? ' · ' + e.reason : '') };
-    return { cls: '', text: 'Not running', tip: '' };
+    return { cls: '', text: 'Not running', tip: '', idle: true };
   }
 
   // Roblox only reports presence for accounts whose online status is public; a client this app sees running counts too
   function inGame(a) { return a.presence === 'InGame' || clientsOf(a.userId).length > 0; }
   function presOf(a) { return inGame(a) ? ['ingame', 'In game'] : a.presence === 'Online' ? ['online', 'Online'] : a.presence === 'InStudio' ? ['instudio', 'In Studio'] : ['', 'Offline']; }
-  function presCell(pres) { return h('td', { class: 'c-pres' }, h('span', { class: 'pres ' + pres[0] }, h('i'), pres[1])); }
-
-  function clientCells(a) {
-    var r = runState(a);
-    // One compact cell: status, then CPU · RAM underneath while a client runs
-    return h('td', { class: 'c-run', title: r.tip }, h('span', { class: 'pres ' + r.cls }, h('i'), r.text),
-      r.running ? h('div', { class: 'run-sub mono', text: Math.round(r.cpu) + '% · ' + memText(r.mem) }) : null);
+  // One Status cell: the client (CPU and RAM under a running one), else a pending relaunch or last exit, else presence.
+  function statCell(a) {
+    var r = hideCols() ? null : runState(a), p = showPres() ? presOf(a) : null, cls, text, tip = '';
+    if (r && !r.idle) { cls = r.cls; text = r.text; tip = r.tip; }
+    else if (p && (!r || p[0])) { cls = p[0]; text = p[1]; }
+    else { cls = 'idle'; text = 'Not running'; }
+    return h('td', { class: 'c-stat', title: tip }, h('span', { class: 'pres ' + cls }, h('i'), text),
+      r && r.running ? h('div', { class: 'run-sub mono', text: Math.round(r.cpu) + '% · ' + memText(r.mem) }) : null);
   }
 
-  // Redraw only the three client cells of each row, so the 2 second updates never rebuild (or steal focus from) the table.
+  // Redraw only the Status cell of each row, so the 2 second updates never rebuild (or steal focus from) the table.
   function paintClients() {
-    if (!hideCols()) $$('tr[data-uid]').forEach(function (tr) {
-      var a = byId(Number(tr.dataset.uid)); if (!a) return;
-      var old = tr.querySelector('td.c-run');
-      if (old) old.replaceWith(clientCells(a));
-      var pc = tr.querySelector('td.c-pres');
-      if (pc && inGame(a) !== pc.querySelector('.pres').classList.contains('ingame')) pc.replaceWith(presCell(presOf(a)));
+    $$('tr[data-uid]').forEach(function (tr) {
+      var a = byId(Number(tr.dataset.uid)), old = tr.querySelector('td.c-stat');
+      if (a && old) old.replaceWith(statCell(a));
     });
     renderClientBar(); renderClientBox(); renderLive();
   }
@@ -332,53 +369,80 @@
 
   function loadClients() { return call('clientsState').then(function (r) { CL = r; paintClients(); }).catch(function () {}); }
 
-  function groupSection(g) {
-    var sp = showPrio(), bp = !!(S.settings && S.settings.sortPriority), cc = custColumn(), rc = !hideCols();
-    var picked = g.items.filter(function (a) { return S.selected[a.userId]; }).length, sr = showPres();
+  function showPres() { return !(S.settings && S.settings.showPresence === false); }
+
+  // One table: a single sticky header, and a row per group that collapses it.
+  function accountTable(vis) {
+    var st = !hideCols() || showPres(), sp = showPrio(), bp = !!(S.settings && S.settings.sortPriority), cc = custColumn(), order = visibleOrder();
+    if (order.indexOf(S.roving) < 0) S.roving = order.length ? order[0] : null; // the one tab stop of the rows
+    var head = h('tr', null,
+      h('th', { scope: 'col', class: 'c-sel' }, h('span', { class: 'sr-only', text: 'Selected' })),
+      h('th', { scope: 'col', class: 'c-acct', text: 'Account' }),
+      st ? h('th', { scope: 'col', class: 'c-stat', text: 'Status' }) : null,
+      h('th', { scope: 'col', class: 'c-sess', text: 'Session' }), h('th', { scope: 'col', class: 'c-last', text: 'Last used' }),
+      sp ? h('th', { scope: 'col', class: 'c-prio', 'aria-sort': bp ? 'descending' : null }, h('button', { class: 'sortbtn', data: { fk: 'sort-prio' }, 'aria-pressed': bp ? 'true' : 'false', title: 'Launch priority. Click to list the highest first', on: { click: function () { setSetting('sortPriority', !bp); } } }, 'Prio' + (bp ? ' ▼' : ''))) : null,
+      cc ? h('th', { scope: 'col', class: 'c-cust', title: cc, text: cc }) : null);
+    var table = h('table', { class: 't acc' }, h('thead', null, head));
+    groups(vis).forEach(function (g) {
+      var body = h('tbody', null, groupRow(g, st, sp, cc));
+      if (!folded(g.key)) g.items.forEach(function (a) { body.appendChild(accountRow(a, st, sp, cc)); });
+      table.appendChild(body);
+    });
+    return h('div', { class: 'acc-wrap' }, table);
+  }
+
+  function groupRow(g, st, sp, cc) {
+    var open = !folded(g.key), picked = g.items.filter(function (a) { return S.selected[a.userId]; }).length;
     var all = h('input', { type: 'checkbox', 'aria-label': 'Select all in ' + g.title, checked: picked === g.items.length, data: { fk: 'grp:' + g.key }, on: { change: function (e) {
       g.items.forEach(function (a) { if (e.target.checked) S.selected[a.userId] = true; else delete S.selected[a.userId]; });
       renderAccounts(); renderLaunch(); renderBackupScope();
     } } });
     all.indeterminate = picked > 0 && picked < g.items.length;
-    var head = h('tr', null,
-      h('th', { scope: 'col', class: 'c-sel' }, all),
-      h('th', { scope: 'col', class: 'c-acct', text: 'Account' }),
-      rc ? h('th', { scope: 'col', class: 'c-run', text: 'Client' }) : null,
-      h('th', { scope: 'col', class: 'c-tags', text: 'Tags' }), h('th', { scope: 'col', class: 'c-sess', text: 'Session' }),
-      sr ? h('th', { scope: 'col', class: 'c-pres', text: 'Presence' }) : null, h('th', { scope: 'col', class: 'c-last', text: 'Last used' }),
-      sp ? h('th', { scope: 'col', class: 'c-prio', 'aria-sort': bp ? 'descending' : null }, h('button', { class: 'sortbtn', 'aria-pressed': bp ? 'true' : 'false', title: 'Launch priority. Click to list the highest first', on: { click: function () { setSetting('sortPriority', !bp); } } }, 'Prio' + (bp ? ' \u25BC' : ''))) : null,
-      cc ? h('th', { scope: 'col', class: 'c-cust', title: cc, text: cc }) : null);
-    var body = h('tbody');
-    g.items.forEach(function (a) { body.appendChild(accountRow(a, sp, cc, rc, sr)); });
-    return h('section', { class: 'group' },
-      h('h2', null, g.title + ' ', h('span', { text: '· ' + g.items.length })),
-      h('div', { class: 'wrap-x' }, h('table', { class: 't' + (sp && cc ? ' x-pc' : sp ? ' x-p' : cc ? ' x-c' : '') + (rc ? ' x-r' : '') }, h('thead', null, head), body)));
+    var chev = h('button', { type: 'button', class: 'chev', disabled: filtering(), 'aria-expanded': open ? 'true' : 'false', data: { fk: 'chev:' + g.key }, on: { click: function () {
+      if (open) S.collapsed[g.key] = true; else delete S.collapsed[g.key];
+      try { localStorage.setItem('collapsed', JSON.stringify(Object.keys(S.collapsed))); } catch (e) { }
+      renderAccounts();
+    } } }, svg('m9 6 6 6-6 6', { width: 14, height: 14 }), h('span', { class: 'gn', text: g.title, title: g.title }), h('span', { class: 'dim', text: String(g.items.length) }));
+    // empty cells rather than colspan: columns that CSS hides on narrow windows then stay hidden here too
+    var rest = [st && 'c-stat', 'c-sess', 'c-last', sp && 'c-prio', cc && 'c-cust'].filter(Boolean).map(function (c) { return h('td', { class: c }); });
+    return h('tr', { class: 'grp' }, h('td', { class: 'c-sel' }, all), h('th', { scope: 'rowgroup' }, chev), rest);
   }
 
-  function showPres() { return !(S.settings && S.settings.showPresence === false); }
-
-  function accountRow(a, sp, cc, rc, sr) {
+  function accountRow(a, st, sp, cc) {
     var on = !!S.selected[a.userId];
-    var star = h('button', { class: 'starbtn' + (a.favorite ? ' on' : ''), 'aria-label': a.favorite ? 'Remove ' + label(a) + ' from favorites' : 'Add ' + label(a) + ' to favorites', 'aria-pressed': a.favorite ? 'true' : 'false',
+    var star = h('button', { class: 'starbtn' + (a.favorite ? ' on' : ''), tabindex: '-1', data: { fk: 'star:' + a.userId }, 'aria-label': a.favorite ? 'Remove ' + label(a) + ' from favorites' : 'Add ' + label(a) + ' to favorites', 'aria-pressed': a.favorite ? 'true' : 'false',
       on: { click: function (e) { e.stopPropagation(); call('setFavorite', { userIds: [a.userId], value: !a.favorite }).catch(fail); } } }, a.favorite ? '★' : '☆');
-    var nameLine = h('span', { class: 'nm', title: label(a), text: label(a) });
-    var sub = a.alias ? a.username : (a.username ? 'No alias' : '');
-    var btn = h('button', { class: 'rowbtn', 'aria-pressed': on ? 'true' : 'false', data: { id: String(a.userId) }, on: { click: function (e) { rowClick(a.userId, e); } } },
+    var tags = a.tags || [], user = a.alias ? a.username : ''; // username is empty while usernames are hidden
+    var btn = h('button', { class: 'rowbtn', tabindex: a.userId === S.roving ? '0' : '-1', 'aria-pressed': on ? 'true' : 'false', data: { id: String(a.userId), fk: 'row:' + a.userId }, on: { click: function (e) { rowClick(a.userId, e); } } },
       h('span', { class: 'av ' + palette(a), text: initial(a) }),
-      h('span', { class: 'who' }, nameLine, h('span', { class: 'al', title: sub, text: sub })));
-    var sess = a.sessionStatus === 'Valid' ? ['pill valid', 'Valid'] : a.sessionStatus === 'Expired' ? ['pill expired', 'Expired'] : ['pill', 'Unknown'];
-    var pres = presOf(a);
-    var tags = (a.tags || []).length ? h('div', { class: 'tags' }, (a.tags || []).map(function (t) { return h('span', { class: 'tagpill', text: t }); })) : null;
+      h('span', { class: 'who' }, h('span', { class: 'nm', title: label(a), text: label(a) }),
+        h('span', { class: 'al' }, user ? h('span', { class: 'un', title: user, text: user }) : null,
+          tags.slice(0, 3).map(function (t) { return h('span', { class: 'tagpill', text: t }); }),
+          tags.length > 3 ? h('span', { class: 'more', title: tags.join(', '), text: '+' + (tags.length - 3) }) : null)));
+    var checked = a.sessionCheckedAt ? 'Checked ' + rel(a.sessionCheckedAt) : 'Not checked yet';
+    var sess = a.sessionStatus === 'Expired'
+      ? h('button', { type: 'button', class: 'btn btn-warn relog', tabindex: '-1', title: 'This login has expired', on: { click: function (e) { e.stopPropagation(); startBrowserLogin(); } } }, 'Log in again')
+      : h('span', { class: a.sessionStatus === 'Valid' ? 'pill valid' : 'pill', text: a.sessionStatus === 'Valid' ? 'Valid' : 'Unknown', title: checked });
     return h('tr', { class: on ? 'sel' : '', data: { uid: String(a.userId) }, on: { click: function (e) { if (!e.target.closest('button, input')) rowClick(a.userId, e); } } },
-      h('td', { class: 'c-sel' }, h('input', { type: 'checkbox', checked: on, data: { cb: String(a.userId) }, 'aria-label': 'Select ' + label(a), on: { change: function (e) { toggle(a.userId, e.target.checked); } } })),
+      h('td', { class: 'c-sel' }, h('input', { type: 'checkbox', tabindex: '-1', checked: on, data: { cb: String(a.userId), fk: 'cb:' + a.userId }, 'aria-label': 'Select ' + label(a), on: { change: function (e) { toggle(a.userId, e.target.checked); } } })),
       h('th', { scope: 'row', class: 'rowh' }, h('div', { class: 'namecell' }, btn, star)),
-      rc ? clientCells(a) : null,
-      h('td', { class: 'c-tags' }, tags),
-      h('td', null, h('span', { class: sess[0], text: sess[1], title: a.sessionCheckedAt ? 'Checked ' + rel(a.sessionCheckedAt) : 'Not checked yet' })),
-      sr ? presCell(pres) : null,
+      st ? statCell(a) : null,
+      h('td', { class: 'c-sess' }, sess),
       h('td', { class: 'lastused c-last', text: rel(a.lastUse) }),
-      sp ? h('td', { class: 'prio' + (a.priority > 0 ? ' hi' : ''), text: a.priority > 0 ? String(a.priority) : '' }) : null,
-      cc ? h('td', { class: 'custom', title: fieldValue(a, cc), text: fieldValue(a, cc) }) : null);
+      sp ? h('td', { class: 'c-prio prio' + (a.priority > 0 ? ' hi' : ''), text: a.priority > 0 ? String(a.priority) : '' }) : null,
+      cc ? h('td', { class: 'c-cust custom', title: fieldValue(a, cc), text: fieldValue(a, cc) }) : null);
+  }
+
+  // Keyboard in the list: Up, Down, Home, End move; Space toggles; Enter (the button's own click) selects just that row.
+  function onRowKey(e) {
+    var btn = e.target.closest('.rowbtn'), k = e.key;
+    if (!btn || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (k === ' ') { e.preventDefault(); var id = Number(btn.dataset.id); toggle(id, !S.selected[id]); var me = $('.rowbtn[data-id="' + id + '"]'); if (me) me.focus(); return; }
+    if (k !== 'ArrowUp' && k !== 'ArrowDown' && k !== 'Home' && k !== 'End') return;
+    e.preventDefault();
+    var rows = $$('#groups .rowbtn'), i = rows.indexOf(btn);
+    var next = k === 'ArrowUp' ? rows[i - 1] : k === 'ArrowDown' ? rows[i + 1] : k === 'Home' ? rows[0] : rows[rows.length - 1];
+    if (next) next.focus(); // focusin moves the tab stop with it
   }
 
   function toggle(id, on) {
@@ -388,12 +452,12 @@
     var again = $('input[data-cb="' + id + '"]'); if (again) again.focus({ preventScroll: true });
   }
   function rowClick(id, e) {
-    if (e.shiftKey && S.anchor !== null) {
-      var order = visibleOrder(), i = order.indexOf(S.anchor), j = order.indexOf(id);
-      if (i >= 0 && j >= 0) {
-        if (!e.ctrlKey && !e.metaKey) S.selected = {};
-        for (var k = Math.min(i, j); k <= Math.max(i, j); k++) S.selected[order[k]] = true;
-      }
+    S.roving = id;
+    var order = e.shiftKey ? visibleOrder() : null;
+    if (order && order.indexOf(S.anchor) >= 0 && order.indexOf(id) >= 0) {
+      var i = order.indexOf(S.anchor), j = order.indexOf(id);
+      if (!e.ctrlKey && !e.metaKey) S.selected = {};
+      for (var k = Math.min(i, j); k <= Math.max(i, j); k++) S.selected[order[k]] = true;
     } else if (e.ctrlKey || e.metaKey) {
       if (S.selected[id]) delete S.selected[id]; else S.selected[id] = true;
       S.anchor = id;
@@ -438,13 +502,14 @@
       $('#details-title').textContent = 'Details · ' + label(a);
       $('#relogin').hidden = a.sessionStatus !== 'Expired';
       if (detailsFor !== a.userId || document.activeElement !== $('#alias')) $('#alias').value = a.alias || '';
+      if (detailsFor !== a.userId || document.activeElement !== $('#d-tags')) $('#d-tags').value = (a.tags || []).join(', ');
       if (detailsFor !== a.userId || document.activeElement !== $('#desc')) $('#desc').value = a.description || '';
       if (document.activeElement !== $('#prio')) $('#prio').value = String(a.priority || 0);
       renderFields(a);
       detailsFor = a.userId;
     } else { d.hidden = true; detailsFor = null; }
     renderClientBox();
-    renderActor();
+    renderPick();
   }
 
   // ---------- rendering: settings ----------
@@ -453,15 +518,14 @@
   function renderSettings() {
     var st = S.settings || {};
     $$('.sw[data-setting]').forEach(function (b) {
-      var k = b.dataset.setting;
-      setSwitch(b, k === 'classicWindow' ? st.modernUI === false : !!st[k]);
+      setSwitch(b, !!st[b.dataset.setting]);
     });
     $$('[data-theme-btn]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.themeBtn === st.theme ? 'true' : 'false'); });
     $$('[data-accent-btn]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.accentBtn === st.accent ? 'true' : 'false'); });
     if (st.theme) document.documentElement.dataset.theme = st.theme;
     if (st.accent) document.documentElement.dataset.accent = st.accent;
     $('#web-port').textContent = st.webPort || '7963';
-    $('#web-sub').firstChild.nodeValue = st.webPasswordSet ? 'Password required · port ' : 'No password set (add one under Local web API) · port ';
+    $('#web-sub').firstChild.nodeValue = st.webPasswordSet ? 'Password required · port ' : 'No password set (add one below) · port ';
     var enc = st.encryption;
     $('#enc-title').textContent = enc === 'password' ? 'Locked with your password' : enc === 'none' ? 'Not encrypted' : 'Locked to your Windows account';
     $('#enc-sub').textContent = enc === 'password' ? 'You enter it every time the app starts.' : enc === 'none' ? 'Anyone who can read this folder can read your accounts.' : "Other Windows users on this PC can't read your accounts.";
@@ -479,31 +543,38 @@
   function refreshSettings(quiet) { return call('getSettings').then(function (s) { S.settings = s; S.hide = !!s.hideUsernames; renderAll(); }).catch(quiet ? function () {} : fail); }
   window.addEventListener('focus', function () { if (wv && !dialogOpen()) refreshSettings(true); }); // also catches changes made in the classic dialogs
 
-  // [key, label, hint, type, extra]: the options that used to live only in the classic settings window.
+  // [section, rows]; a row is [key, label, hint, type, extra]. extra.invert: the page reads positive, the stored setting is the opposite.
   var EXTRA = [
-    ['Launching', [
-      ['asyncJoin', 'Async launching', 'Waits for each account to finish launching, then starts the next one.', 'bool'],
+    ['launching', [
       ['launchDelay', 'Launch delay', 'Not used while async launching is on.', 'num', { min: 0, max: 60, unit: 'sec' }],
+      ['asyncJoin', 'Async launching', 'Waits for each account to finish launching, then starts the next one.', 'bool'],
+      ['unlockFps', 'Limit frame rate', "Uses Roblox's own maximum frame rate for every account you launch. A lower limit uses less CPU.", 'bool'],
+      ['maxFps', 'Maximum FPS', '', 'num', { min: 15, max: 240, unit: 'fps' }],
+      ['customClientSettings', 'Use custom ClientAppSettings', 'Choose a JSON file of Roblox settings to use at every launch. Turning it off removes it.', 'bool'],
       ['shuffleLowest', 'Shuffle chooses the lowest server', '', 'bool'],
       ['maxRecentGames', 'Recent games to remember', '', 'num', { min: 1, max: 30, unit: 'games' }],
       ['regionFormat', 'Server region format', 'Uses ip-api.com fields, for example <city>, <countryCode>.', 'text', { max: 100 }]
-    ], 'card-security'],
-    ['Accounts', [
+    ]],
+    ['accounts', [
+      ['hideUsernames', 'Hide usernames', '', 'bool'],
       ['showPresence', 'Show account presence', 'Online / in-game status on each account.', 'bool'],
       ['presenceRate', 'Presence refresh', '', 'num', { min: 1, max: 9999, unit: 'min' }],
-      ['disableAgingAlert', 'Disable aging alert', 'Hides the dots on accounts unused for 20+ days.', 'bool'],
-      ['hideMultiAlert', 'Hide Multi Roblox alert', 'No warning at startup when Roblox is already running.', 'bool']
-    ], 'card-security'],
-    ['Clients', [
-      ['hideClientCols', 'Hide client columns', 'Hides the Client column in the accounts table.', 'bool'],
-      ['autoRelaunch', 'Relaunch after a crash', 'Relaunches a crashed client in the same place. Not after kicks, bans or manual closes. Needs Multi Roblox.', 'bool'],
+      ['disableAgingAlert', 'Mark accounts unused for 20+ days', 'Shows a dot next to them.', 'bool', { invert: true }],
+      ['periodicSessionCheck', 'Check all sessions every 6 hours', 'One account at a time, stops if Roblox rate-limits.', 'bool'],
+      ['autoCookieRefresh', 'Auto cookie refresh', 'Signs accounts unused for 20+ days out of every other device.', 'bool', { warn: true }],
+      ['activityLog', 'Record activity history', '', 'bool']
+    ]],
+    ['games', [
+      ['hideClientCols', 'Show game status and CPU use in the list', '', 'bool', { invert: true }],
+      ['autoRelaunch', 'Relaunch after a crash', 'Relaunches a crashed client in the same place. Not after kicks, bans or manual closes. Needs Multi-Roblox.', 'bool'],
       ['relaunchDelay', 'Wait before relaunching', '', 'num', { min: 5, max: 600, unit: 'sec' }],
       ['relaunchMax', 'Relaunches per account per hour', 'The most this app will relaunch one account in an hour.', 'num', { min: 1, max: 10, unit: '' }],
-      ['autoRejoin', 'Auto-rejoin on disconnect', 'Rejoins after a lost connection, up to 5 tries (20 a day). Not after kicks or bans. Needs Multi Roblox.', 'bool', { warn: true }],
+      ['autoRejoin', 'Auto-rejoin on disconnect', 'Rejoins after a lost connection, up to 5 tries (20 a day). Not after kicks or bans. Needs Multi-Roblox.', 'bool', { warn: true }],
       ['autoPause', 'Pause automatic recovery', 'Stops relaunch and rejoin at once, keeping your settings.', 'bool'],
+      ['hideMultiAlert', 'Tell me at startup when Roblox is already running', '', 'bool', { invert: true }],
       ['showAllWindows', 'Show all Roblox windows', 'Unhides every hidden or minimized Roblox window.', 'btn', { label: 'Show all', plain: true, done: function (r) { toast(r.shown ? 'Restored ' + plural(r.shown, 'window', 'windows') + '.' : r.failed ? 'No window could be restored.' : 'No Roblox windows found.', !!r.failed && !r.shown); } }]
-    ], 'card-security'],
-    ['Discord alerts', [
+    ]],
+    ['discord', [
       ['webhookUrl', 'Webhook URL', 'Kept in RAMSettings.ini; only its last 4 characters are shown. Never sends cookies.', 'hook'],
       ['webhookTest', 'Send a test message', 'Checks that the webhook works.', 'btn', { label: 'Send test', plain: true, needsHook: true, done: function (r) { if (r.ok) toast('Test message sent.'); else toast(r.error || 'The test message could not be sent.', true); } }],
       ['webhookExpired', 'Session expired', '', 'bool'],
@@ -513,40 +584,39 @@
       ['webhookBackup', 'Backup finished or failed', '', 'bool'],
       ['webhookDaily', 'Daily summary', 'Accounts, sessions, launches, crashes and rejoins today.', 'bool'],
       ['webhookHour', 'Daily summary time', 'Hour of the day, 24-hour clock, your local time.', 'num', { min: 0, max: 23, unit: 'h' }]
-    ], 'card-security'],
-    ['Roblox client', [
-      ['unlockFps', 'Limit frame rate', "Uses Roblox's own maximum frame rate for every account you launch. A lower limit uses less CPU.", 'bool'],
-      ['maxFps', 'Maximum FPS', '', 'num', { min: 15, max: 240, unit: 'fps' }],
-      ['customClientSettings', 'Use custom ClientAppSettings', 'Choose a JSON file of Roblox settings to use at every launch. Turning it off removes it.', 'bool']
-    ], 'card-security'],
-    ['Application', [
-      ['checkForUpdates', 'Check for updates', '', 'bool'],
-      ['runOnStartup', 'Run on Windows startup', '', 'bool'],
-      ['disableImages', 'Disable image loading', 'Uses less memory. Thumbnails stop loading.', 'bool'],
-      ['forceUpdate', 'Force update', 'Runs the updater now and restarts the app.', 'btn', { label: 'Force update…' }]
-    ], 'card-security'],
-    ['Web API options', [
-      ['devMode', 'Developer mode', '', 'bool'],
+    ]],
+    ['web', [
       ['webPort', 'Port', 'Applies after you restart the app.', 'num', { min: 1, max: 65535, unit: '' }],
       ['webPassword', 'Password', 'Never shown. 6+ letters, numbers or spaces. Applies after restart.', 'pw'],
       ['webEveryRequest', 'Every request requires the password', '', 'bool'],
+      ['devMode', 'Developer mode', '', 'bool'],
       ['allowGetCookie', 'Allow GetCookie', 'Lets other programs read account cookies.', 'bool', { warn: true }],
       ['allowGetAccounts', 'Allow GetAccounts', '', 'bool'],
       ['allowLaunch', 'Allow LaunchAccount', '', 'bool'],
       ['allowEdit', 'Allow account changes', 'Lets other programs edit aliases, descriptions and fields.', 'bool'],
       ['allowExternal', 'Allow external connections', 'Other computers can connect. Needs admin rights and a restart.', 'bool', { warn: true }]
-    ], 'card-advanced']
+    ]],
+    ['appearance', [
+      ['disableImages', 'Load images', 'Turn off to use less memory.', 'bool', { invert: true }]
+    ]],
+    ['app', [
+      ['checkForUpdates', 'Check for updates', '', 'bool'],
+      ['runOnStartup', 'Run on Windows startup', '', 'bool'],
+      ['modernUI', 'Use classic window', 'The older desktop window. Applies after you restart the app.', 'bool', { invert: true }],
+      ['forceUpdate', 'Force update', 'Runs the updater now and restarts the app.', 'btn', { label: 'Force update…' }],
+      ['accountControl', 'Account Control', 'Needs a third-party script executor. Ban risk.', 'bool', { warn: true, head: 'Advanced' }]
+    ]]
   ];
   var XC = {}; // key -> { type, el, ... }
 
   function buildExtraSettings() {
-    var wrap = $('#view-settings .cards');
     EXTRA.forEach(function (c) {
-      var card = h('section', { class: 'card' }, h('h2', { text: c[0] }));
+      var card = $('#setbody section[data-sec="' + c[0] + '"]');
       c[1].forEach(function (r) {
         var key = r[0], type = r[3], x = r[4] || {}, ctl, o = { type: type };
         if (type === 'bool') {
-          ctl = o.el = h('button', { class: 'sw', role: 'switch', 'aria-checked': 'false', 'aria-label': r[1], on: { click: function () { setSetting(key, o.el.getAttribute('aria-checked') !== 'true'); } } }, h('span'));
+          o.invert = !!x.invert;
+          ctl = o.el = h('button', { class: 'sw', role: 'switch', 'aria-checked': 'false', 'aria-label': r[1], on: { click: function () { var on = o.el.getAttribute('aria-checked') !== 'true'; setSetting(key, o.invert ? !on : on); } } }, h('span'));
         } else if (type === 'num') {
           o.el = h('input', { class: 'field num', type: 'number', min: x.min, max: x.max, step: 1, 'aria-label': r[1] + (x.unit ? ' (' + x.unit + ')' : '') });
           o.el.addEventListener('change', function () { var n = Number(o.el.value); if (o.el.value === '' || !isFinite(n) || n !== Math.round(n) || n < x.min || n > x.max) { toast('Enter a whole number from ' + x.min + ' to ' + x.max + '.', true); renderSettings(); return; } setSetting(key, n); });
@@ -572,16 +642,56 @@
           o.needsHook = !!x.needsHook;
         }
         XC[key] = o;
+        if (x.head) card.appendChild(h('h3', { class: 'lbl', text: x.head }));
         card.appendChild(h('div', { class: 'srow' + (r[2] ? ' top' : '') }, h('div', null, h('div', { class: 't1', text: r[1] }), r[2] ? h('div', { class: 't2' + (x.warn ? ' warn' : ''), text: r[2] }) : null), ctl));
       });
-      wrap.insertBefore(card, c[2] ? document.getElementById(c[2]) : null);
+    });
+  }
+
+  // ---------- settings sections and search ----------
+  var setSec = 'launching'; // kept for the session
+
+  function paintSettings() {
+    var q = $('#set-search').value.trim().toLowerCase(), any = false;
+    $('#setbody').classList.toggle('searching', !!q);
+    $$('#setbody section').forEach(function (s) {
+      var hit = false;
+      $$('.srow', s).forEach(function (r) { var ok = !q || r.firstElementChild.textContent.toLowerCase().indexOf(q) >= 0; r.classList.toggle('nomatch', !ok); if (ok) hit = true; });
+      s.hidden = q ? !hit : s.dataset.sec !== setSec;
+      if (hit) any = true;
+    });
+    $('#set-none').hidden = !q || any;
+    $$('#set-list button').forEach(function (b) { if (!q && b.dataset.go === setSec) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
+  }
+
+  function goSection(sec) {
+    setSec = sec; $('#set-search').value = ''; paintSettings(); $('#app').scrollTop = 0;
+    if (sec === 'watcher') loadWatcher();
+  }
+  function openSettings(sec) { setSec = sec; $('#set-search').value = ''; showView('settings'); $('#app').scrollTop = 0; }
+
+  function wireSettings() {
+    var list = $('#set-list');
+    $$('#setbody section').forEach(function (s) {
+      list.appendChild(h('button', { type: 'button', data: { go: s.dataset.sec }, on: { click: function () { goSection(s.dataset.sec); } } }, $('h2', s).textContent));
+    });
+    list.addEventListener('keydown', function (e) {
+      var step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0, all = $$('button', list);
+      var next = all[all.indexOf(document.activeElement) + step];
+      if (!step) return;
+      e.preventDefault();
+      if (next) { next.focus(); goSection(next.dataset.go); }
+    });
+    $('#set-search').addEventListener('input', function () {
+      paintSettings();
+      if (this.value.trim() && !$('#wt-body').firstChild) loadWatcher(); // a search covers the Watcher rows too
     });
   }
 
   function renderExtraSettings(st) {
     Object.keys(XC).forEach(function (k) {
       var o = XC[k];
-      if (o.type === 'bool') setSwitch(o.el, !!st[k]);
+      if (o.type === 'bool') setSwitch(o.el, o.invert ? !st[k] : !!st[k]);
       else if (o.type === 'num' || o.type === 'text') { if (document.activeElement !== o.el && st[k] !== undefined) o.el.value = st[k]; }
       else if (o.type === 'pw') { o.state.textContent = st.webPasswordSet ? 'Set' : 'Not set'; o.clear.disabled = !st.webPasswordSet; }
       else if (o.type === 'hook') { o.state.textContent = st.webhookSet ? 'Set (' + st.webhookHint + ')' : 'Not set'; o.clear.disabled = !st.webhookSet; }
@@ -650,7 +760,7 @@
       case 'removed': return 'Removed by you';
       case 'replaced': return 'Saved session replaced';
       case 'imported': return 'Cookie import';
-      case 'added': return 'Browser login or web API';
+      case 'added': return d === 'undo' ? 'Removal undone' : 'Browser login or web API';
       case 'backup-created': return 'Encrypted .rambak file';
       case 'cookie-refresh': return d === 'ok' ? 'Cookie renewed' : 'Refresh failed';
       default: return d;
@@ -697,9 +807,9 @@
     if (v === 'games') showGTab(G.tab);
     if (v === 'activity') loadActivity();
     if (v === 'backups') { loadBackupInfo(); renderBackupScope(); }
-    if (v === 'settings') refreshSettings();
+    if (v === 'settings') { paintSettings(); refreshSettings(); if (setSec === 'watcher') loadWatcher(); }
     document.body.classList.toggle('live-view', v === 'live');
-    if (v === 'live') { window.scrollTo(0, 0); loadClients(); renderLive(); }
+    if (v === 'live') { $('#app').scrollTop = 0; loadClients(); renderLive(); }
     else { document.body.classList.remove('spotting'); sendLayout(); } // at once: the feeds must not linger over the next view
   }
 
@@ -718,7 +828,7 @@
   function spotlight(pid) {
     LV.spot = pid;
     LV.focus++; // also for the tile already in the spotlight: its window gets the keyboard back
-    window.scrollTo(0, 0);
+    $('#app').scrollTop = 0;
     renderLive();
     sendLayout(); // not on the next frame: the page may be covered by the game, and frames pause then
   }
@@ -775,7 +885,8 @@
   function liveLayout() {
     var l = { suspended: false, clip: box(0, 0, 0, 0), tiles: [], spot: null };
     if (S.view !== 'live') return l;
-    var area = { left: 0, top: $('#titlebar').getBoundingClientRect().bottom, right: window.innerWidth, bottom: window.innerHeight };
+    var app = $('#app'), ar = app.getBoundingClientRect(); // the scroller: feeds must not cover its scrollbar or the title bar
+    var area = { left: 0, top: ar.top, right: ar.left + app.clientWidth, bottom: window.innerHeight };
     if (LV.spot) { // the small tiles scroll inside their own column
       var g = $('#live-grid').getBoundingClientRect();
       area = { left: Math.max(area.left, g.left), top: Math.max(area.top, g.top), right: Math.min(area.right, g.right), bottom: Math.min(area.bottom, g.bottom) };
@@ -803,7 +914,7 @@
 
   function wireLive() {
     $('#live-back').addEventListener('click', function () { LV.spot = 0; renderLive(); sendLayout(); });
-    document.addEventListener('scroll', scheduleLayout, true);
+    document.addEventListener('scroll', scheduleLayout, true); // capture: .app and the tile column scroll, not the document
     window.addEventListener('resize', scheduleLayout);
     var sizes = new ResizeObserver(scheduleLayout); // sidebar toggle, window size
     sizes.observe($('#view-live')); sizes.observe($('#live-grid'));
@@ -814,7 +925,23 @@
   // ---------- dialogs ----------
   var overlay = $('#overlay'), lastFocus = null, dialogLocked = false;
 
+  function closeMenus() { $$('.menu:popover-open').forEach(function (m) { m.hidePopover(); }); } // the top layer would cover a dialog
+
+  // A button and the popover under it. The browser does light dismiss, Escape and focus return.
+  function menu(btn, panel) {
+    btn.popoverTargetElement = panel; btn.setAttribute('aria-expanded', 'false');
+    panel.addEventListener('beforetoggle', function (e) {
+      if (e.newState !== 'open') return;
+      var r = btn.getBoundingClientRect(), left = Math.max(8, Math.min(r.left, window.innerWidth - 248)); // 240px wide
+      panel.style.left = left + 'px'; panel.style.top = (r.bottom + 4) + 'px';
+      panel.style.maxHeight = (window.innerHeight - r.bottom - 12) + 'px';
+      panel.style.transformOrigin = (left < r.left ? 'right' : 'left') + ' top';
+    });
+    panel.addEventListener('toggle', function (e) { btn.setAttribute('aria-expanded', String(e.newState === 'open')); });
+  }
+
   function openDialog(node) {
+    closeMenus();
     lastFocus = document.activeElement;
     node.setAttribute('aria-modal', 'true');
     clear(overlay); overlay.appendChild(node); overlay.hidden = false;
@@ -872,7 +999,7 @@
       h('button', { class: 'optcard', on: { click: function () { renderAddImport(body); } } }, h('b', { text: 'Import cookies' }), h('span', { text: 'Paste saved sessions, one per line, or drop them on the list.' }), h('kbd', { text: 'Ctrl I' }))));
   }
 
-  function renderAddImport(body) {
+  function renderAddImport(body, kept) {
     clear(body);
     body.appendChild(addHeader(body));
     var ta = h('textarea', { class: 'field', rows: 6, placeholder: 'One saved session per line', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Saved sessions, one per line' });
@@ -881,10 +1008,11 @@
     body.appendChild(h('div', { class: 'dfoot' },
       h('button', { class: 'btn btn-quiet', on: { click: function () { renderAddChoices(body); } } }, 'Back'),
       h('button', { class: 'btn btn-primary', on: { click: function () {
-        var text = ta.value; ta.value = '';
+        var text = ta.value;
         if (!text.trim()) { err.textContent = 'Paste at least one session first.'; return; }
         beginImport(body, text);
       } } }, 'Import')));
+    ta.value = kept || '';
     ta.focus();
   }
 
@@ -894,11 +1022,10 @@
 
   function beginImport(body, text) {
     call('importCookies', { text: text }).then(function (r) {
-      text = '';
-      imp = { total: r.total, done: 0, start: Date.now(), results: [] };
+      imp = { total: r.total, done: 0, start: Date.now(), results: [], text: text };
       dialogLocked = true;
       renderImportProgress(body);
-    }).catch(function (e) { text = ''; fail(e); renderAddImport(body); });
+    }).catch(function (e) { fail(e); renderAddImport(body, text); });
   }
 
   function renderImportProgress(body) {
@@ -919,7 +1046,7 @@
     body.appendChild(h('div', { class: 'progress' }, top, bar, log));
     var pct = imp.total ? Math.round(100 * (finished ? imp.final.done : imp.done) / imp.total) : 0;
     fill.style.width = pct + '%'; // CSSOM, allowed by the CSP
-    body.appendChild(h('div', { class: 'dfoot' }, finished
+    body.appendChild(h('div', { class: 'dfoot' }, finished && imp.final.failed ? h('button', { class: 'btn btn-quiet', on: { click: function () { var kept = imp.text; imp = null; renderAddImport(body, kept); } } }, 'Back to the pasted text') : null, finished
       ? h('button', { class: 'btn btn-primary', on: { click: function () { imp = null; dialogLocked = false; closeDialog(); } } }, 'Done')
       : h('button', { class: 'btn btn-warn', on: { click: function () { call('cancelImport').catch(fail); } } }, 'Cancel import')));
   }
@@ -940,6 +1067,7 @@
       renderAccounts(); renderLaunch(); renderBackupScope(); renderNav(); renderLive();
       if (S.profiles.length) loadProfiles(); // group sizes and removed accounts change the counts
     } else if (name === 'clients') { CL = d; paintClients(); }
+    else if (name === 'needsLogin') toast(nameOf(d.userId) + ' needs a new login.', true, { label: 'Log in again', run: startBrowserLogin });
     else if (name === 'multi') { if (S.settings) { S.settings.multiState = d.state; renderNav(); } }
     else if (name === 'launchRun') { S.run = d; if (!d.active) S.cancelling = false; renderRun(); renderProfiles(); }
     else if (name === 'status') { S.statusText = d.text || ''; renderStatus(); }
@@ -1029,16 +1157,22 @@
   // ---------- the game's name under Place ID ----------
   var placeNames = {}, placeTimer = null, placeWanted = 0;
   function showPlaceName() {
-    var id = parseId($('#place').value), el = $('#place-name');
+    var id = parseId($('#place').value);
     placeWanted = id; clearTimeout(placeTimer);
-    el.textContent = el.title = placeNames[id] || '';
+    paintPlace(placeNames[id]);
     if (!id || placeNames[id]) return;
     placeTimer = setTimeout(function () {
       call('placeName', { placeId: id }).then(function (r) {
-        if (r.name) placeNames[id] = r.name;
-        if (placeWanted === id) el.textContent = el.title = r.name || '';
+        if (r.name) placeNames[id] = r;
+        if (placeWanted === id) paintPlace(r);
       }).catch(function () {});
     }, 500);
+  }
+  function paintPlace(p) {
+    var el = $('#place-title'), img = $('#place-icon'), icon = p && !(S.settings && S.settings.disableImages) && p.icon;
+    el.textContent = el.title = (p && p.name) || '';
+    img.hidden = !icon;
+    if (icon) img.src = icon; else img.removeAttribute('src');
   }
   function setPlace(v) { $('#place').value = String(v); showPlaceName(); }
   function doFollow() {
@@ -1053,7 +1187,14 @@
       });
     });
   }
-  function doRemove() { var ids = selIds(); if (!ids.length) return; call('remove', { userIds: ids }).then(function (r) { if (r.removed) toast('Removed.'); }).catch(fail); }
+  function doRemove() {
+    var ids = selIds(); if (!ids.length) return;
+    call('remove', { userIds: ids }).then(function (r) {
+      if (r.removed) toast('Removed ' + plural(ids.length, 'account', 'accounts') + '.', false, { label: 'Undo', run: function () {
+        call('undoRemove').then(function (u) { if (u.restored) toast('Put back ' + plural(u.restored, 'account', 'accounts') + '.'); else toast('Too late to undo.', true); }).catch(fail);
+      } });
+    }).catch(fail);
+  }
   function doCheck() { var ids = selIds(); if (!ids.length) { toast('Select the accounts to check first.', true); return; } call('checkSessions', { userIds: ids }).catch(fail); }
   function doFavorite() {
     var sel = selAccounts(); if (!sel.length) return;
@@ -1100,10 +1241,31 @@
   }
   function doGroup() {
     var sel = selAccounts(); if (!sel.length) return;
-    askText({ title: 'Move to group', label: 'Group name', value: sel[0].group || '', max: 50, ok: 'Move', sub: 'Name groups with a number first (for example 1 Main) to sort them; the number is hidden.' }).then(function (v) {
-      if (v === null) return;
-      call('setGroup', { userIds: sel.map(function (a) { return a.userId; }), name: v }).catch(fail);
-    });
+    var ids = sel.map(function (a) { return a.userId; }), keys = groups(S.accounts).map(function (g) { return g.key; });
+    var current = sel[0].group || 'Default';
+    if (sel.some(function (a) { return (a.group || 'Default') !== current; })) current = null;
+    var radio = function (value, checked) { return h('input', { type: 'radio', name: 'grp', value: value, checked: checked }); };
+    var fresh = radio('', false), name = h('input', { class: 'field', maxlength: 50, autocomplete: 'off', spellcheck: 'false', placeholder: 'Group name', 'aria-label': 'New group name' });
+    var list = h('div', { class: 'checklist', role: 'radiogroup', 'aria-label': 'Group' }, keys.map(function (k) {
+      return h('label', null, radio(k, k === (current || keys[0])), h('span', { class: 'tn', text: groupTitle(k), title: k }), k === current ? h('span', { class: 'dim', text: 'current' }) : null);
+    }), h('label', null, fresh, 'New group'));
+    var err = h('div', { class: 'formerr', role: 'alert' });
+    name.addEventListener('input', function () { fresh.checked = true; });
+    openDialog(h('form', { class: 'dialog narrow', role: 'dialog', 'aria-label': 'Move to group', on: { submit: function (e) {
+      e.preventDefault();
+      var pick = $('input:checked', list).value;
+      if (fresh.checked) {
+        var typed = name.value.trim();
+        if (!typed) { err.textContent = 'Type a name for the new group.'; name.focus(); return; }
+        pick = keys.filter(function (k) { return groupTitle(k).toLowerCase() === typed.toLowerCase(); })[0] || typed;
+      }
+      closeDialog();
+      call('setGroup', { userIds: ids, name: pick }).catch(fail);
+    } } },
+      h('div', null, h('h2', { text: 'Move to group' }), h('p', { class: 'dsub', text: 'Start a new name with a number (for example 1 Main) to sort it; the number is hidden.' })),
+      list, name, err,
+      h('div', { class: 'dfoot' }, h('button', { type: 'button', class: 'btn btn-quiet', on: { click: closeDialog } }, 'Cancel'), h('button', { type: 'submit', class: 'btn btn-primary' }, 'Move'))));
+    var on = $('input:checked', list); if (on) on.focus();
   }
 
   // ---------- launch planner, profiles, custom fields ----------
@@ -1133,7 +1295,8 @@
     var concL = numField('Clients per wave (1 to 10)', 1, 1, 10, 1), delayL = numField('Delay between waves, seconds (0.5 to 300)', defaultDelay(), 0.5, 300, 0.5);
     var conc = $('input', concL), delay = $('input', delayL);
     var skip = h('input', { type: 'checkbox', checked: true });
-    var sum = h('div', { class: 'plan-sum', role: 'status' }), tbl = h('div'), skipped = h('div', { class: 'pskip' }), note = h('p', { class: 'plan-note' });
+    var sum = h('div', { class: 'plan-sum', role: 'status' }), tbl = h('div'), skipped = h('div', { class: 'pskip' }), note = h('p', { class: 'plan-note bad', role: 'alert' });
+    var waves = h('p', { class: 'plan-note' }), how = h('details', { class: 'adv', hidden: true }, h('summary', { text: 'How waves work' }), waves);
     var err = h('div', { class: 'formerr', role: 'alert' });
     var start = h('button', { class: 'btn btn-primary', disabled: true }, 'Start');
     var multi = h('div', { class: 'warnbox', role: 'alert', hidden: true });
@@ -1143,9 +1306,10 @@
 
     function show(p, text) {
       plan = p; clear(tbl); clear(skipped);
-      note.className = 'plan-note' + (!p || p.error ? ' bad' : '');
+      how.hidden = !p || !!p.error;
       if (!p) { sum.textContent = ''; note.textContent = text || ''; start.disabled = true; multi.hidden = turnOn.hidden = expired.hidden = true; return; }
-      note.textContent = p.explanation;
+      note.textContent = p.error ? p.explanation : '';
+      waves.textContent = p.explanation + ' Launching in waves keeps Roblox from being flooded.';
       var risk = launchRisk(p.entries.map(function (e) { return e.userId; }));
       multi.hidden = !risk; multi.textContent = risk ? risk.title + '. ' + risk.text : '';
       turnOn.hidden = !(risk && risk.canTurnOn);
@@ -1154,7 +1318,9 @@
       expired.hidden = !old; expired.textContent = old + (old === 1 ? ' account needs a new login and will probably fail.' : ' accounts need a new login and will probably fail.');
       start.disabled = !!p.error || !p.entries.length || !place.value.trim();
       if (p.error) { sum.textContent = ''; return; }
-      sum.textContent = plural(p.entries.length, 'launch', 'launches') + ' · ' + plural(p.waveCount, 'wave', 'waves') + (p.entries.length ? ' · last launch starts after about ' + dur(p.etaSeconds) : '');
+      var eta = p.etaSeconds;
+      sum.textContent = !p.entries.length ? 'Nothing will launch.' : plural(p.entries.length, 'account', 'accounts') + ', ' + plural(p.waveCount, 'wave', 'waves') +
+        (eta > 0 ? ', about ' + (eta < 60 ? plural(Math.max(1, Math.round(eta)), 'second', 'seconds') : dur(eta)) : '');
       if (p.entries.length) {
         var body = h('tbody');
         p.entries.forEach(function (e, i) {
@@ -1186,15 +1352,15 @@
         S.run = r.run; S.cancelling = false; closeDialog(); renderRun(); renderProfiles(); toast('Launch run started.');
       }).catch(function (e) { err.textContent = e.message; start.disabled = false; });
     });
-    openDialog(h('div', { class: 'dialog planner', role: 'dialog', 'aria-label': 'Launch selected accounts' },
+    openDialog(h('div', { class: 'dialog planner', role: 'dialog', 'aria-label': 'Launch in waves' },
       h('div', { class: 'dhead' },
-        h('div', null, h('h1', { text: 'Launch selected' }), h('p', { class: 'dsub', text: plural(ids.length, 'account', 'accounts') + '. Launching in waves keeps Roblox from being flooded.' })),
+        h('h1', { text: 'Launch in waves' }),
         h('button', { class: 'icon-btn', 'aria-label': 'Close', on: { click: closeDialog } }, svg('M6 6l12 12M18 6 6 18'))),
       multi,
       h('div', { class: 'pgrid' }, h('label', { class: 'lbl-col' }, 'Place ID', place), h('label', { class: 'lbl-col' }, 'Job ID (optional)', job)),
       h('div', { class: 'pgrid' }, concL, delayL),
       h('label', { class: 'chk' }, skip, 'Skip accounts that are already in game'),
-      sum, tbl, expired, skipped, note, err,
+      sum, tbl, expired, skipped, how, note, err,
       h('div', { class: 'dfoot' }, h('button', { class: 'btn btn-quiet', on: { click: closeDialog } }, 'Cancel'), turnOn, start)));
     refresh();
   }
@@ -1325,14 +1491,21 @@
   }
 
   // ----- priority and custom fields -----
+  function fillPriority(sel) {
+    for (var i = 0; i <= 10; i++) sel.appendChild(h('option', { value: String(i), text: i === 0 ? '0 (default)' : i === 10 ? '10 (first)' : String(i) }));
+  }
   function doPriority() {
     var sel = selAccounts(); if (!sel.length) return;
-    askText({ title: sel.length === 1 ? 'Launch priority' : 'Launch priority for ' + sel.length + ' accounts', sub: 'A number from 0 to 10. Higher launches first when launching in waves.', label: 'Priority (0 to 10)', value: String(sel[0].priority || 0), max: 2, ok: 'Save' }).then(function (v) {
-      if (v === null) return;
-      var n = Number(v.trim());
-      if (v.trim() === '' || !isFinite(n) || n !== Math.round(n) || n < 0 || n > 10) { toast('Enter a whole number from 0 to 10.', true); return; }
-      call('setPriority', { userIds: sel.map(function (a) { return a.userId; }), value: n }).catch(fail);
-    });
+    var pick = h('select', { class: 'field' });
+    fillPriority(pick); pick.value = String(sel[0].priority || 0);
+    var title = sel.length === 1 ? 'Launch priority' : 'Launch priority for ' + sel.length + ' accounts';
+    openDialog(h('form', { class: 'dialog narrow', role: 'dialog', 'aria-label': title, on: { submit: function (e) {
+      e.preventDefault(); closeDialog();
+      call('setPriority', { userIds: sel.map(function (a) { return a.userId; }), value: Number(pick.value) }).catch(fail);
+    } } },
+      h('div', null, h('h2', { text: title }), h('p', { class: 'dsub', text: 'Higher launches first when launching in waves.' })),
+      h('label', { class: 'lbl-col' }, 'Priority', pick),
+      h('div', { class: 'dfoot' }, h('button', { type: 'button', class: 'btn btn-quiet', on: { click: closeDialog } }, 'Cancel'), h('button', { type: 'submit', class: 'btn btn-primary' }, 'Save'))));
   }
 
   function fieldNames() {
@@ -1389,7 +1562,7 @@
     of: { outfits: null, loading: false, error: '', user: '' },
     wt: null, wtError: ''
   };
-  var TABS = [['servers', 'Servers'], ['games', 'Games'], ['favorites', 'Favorites'], ['universe', 'Universe'], ['outfits', 'Outfits'], ['watcher', 'Watcher']];
+  var TABS = [['servers', 'Servers'], ['games', 'Games'], ['favorites', 'Favorites'], ['places', 'Places']];
 
   function parseId(v) {
     v = String(v || '').trim();
@@ -1398,18 +1571,44 @@
     var n = Number(v); return n > 0 ? n : 0;
   }
   function actorId() { var a = selIds(); return a.length ? a[0] : null; }
-  function needActor() { var id = actorId(); if (id === null) toast('Select an account on the Accounts page first.', true); return id; }
+  function needActor() { var id = actorId(); if (id === null) toast('Choose accounts first.', true); return id; }
   function fmt(n) { return Number(n || 0).toLocaleString(); }
   function loadingBox(text) { return h('div', { class: 'state', role: 'status' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), text); }
   function stateBox(title, text, cls, action) {
     return h('div', { class: 'empty ' + (cls || '') }, h('h2', { text: title }), text ? h('p', { text: text }) : null, action ? h('div', { class: 'row' }, action) : null);
   }
 
-  function renderActor() {
-    var el = $('#g-actor'); if (!el) return;
-    var sel = selAccounts();
-    el.textContent = sel.length === 0 ? 'No account selected. Pick one on the Accounts page to join games or use private servers.'
-      : sel.length === 1 ? 'Acting as ' + label(sel[0]) : 'Joining with ' + sel.length + ' selected accounts; account actions use ' + label(sel[0]) + '.';
+  // The header picker changes the same selection as the Accounts page.
+  function renderPick() {
+    var sel = selAccounts(), f = $('#pick-filter'), list = $('#pick-list');
+    var fk = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.pick;
+    $('#g-pick-label').textContent = sel.length ? 'Launch with: ' + label(sel[0]) + (sel.length > 1 ? ' +' + (sel.length - 1) : '') : 'Choose accounts';
+    f.hidden = S.accounts.length <= 8; if (f.hidden) f.value = '';
+    var q = f.value.trim().toLowerCase();
+    var rows = S.accounts.filter(function (a) { return (label(a) + ' ' + a.username).toLowerCase().indexOf(q) >= 0; });
+    clear(list);
+    rows.forEach(function (a) {
+      var status = a.sessionStatus === 'Expired' ? 'Needs login' : inGame(a) ? 'In game' : showPres() ? presOf(a)[1] : '';
+      list.appendChild(h('label', null, h('input', { type: 'checkbox', checked: !!S.selected[a.userId], data: { pick: String(a.userId) }, on: { change: function (e) {
+        if (e.target.checked) S.selected[a.userId] = true; else delete S.selected[a.userId];
+        renderAccounts(); renderLaunch(); renderBackupScope();
+      } } }), h('span', { class: 'tn', text: label(a), title: label(a) }), h('span', { class: 'dim', text: status })));
+    });
+    if (!rows.length) list.appendChild(h('p', { class: 'cf-empty', text: S.accounts.length ? 'No accounts match.' : 'No accounts yet.' }));
+    if (fk) { var again = $('[data-pick="' + fk + '"]', list); if (again) again.focus({ preventScroll: true }); }
+    gateJoins();
+  }
+
+  // A disabled button says why; its own title comes back when it works again.
+  function gate(b, why) {
+    if (b.dataset.tip === undefined) b.dataset.tip = b.title;
+    b.disabled = !!why; b.title = why || b.dataset.tip;
+  }
+  function gateJoins() {
+    var who = actorId() === null ? 'Choose accounts first' : '', none = G.sv.servers.length ? '' : 'Load servers first';
+    $$('#view-games [data-join]').forEach(function (b) { gate(b, who); });
+    gate($('#sv-bestsort'), none);
+    gate($('#sv-best'), none || who);
   }
 
   function renderTabs() {
@@ -1421,16 +1620,14 @@
   }
 
   function showGTab(t) {
-    G.tab = t; renderTabs(); renderActor();
+    G.tab = t; renderTabs(); renderPick();
     if (t === 'servers') { var p = $('#sv-place'); if (document.activeElement !== p) p.value = $('#place').value; renderServers(); }
-    else if (t === 'games') { renderRecent(); if (G.gm.games === null && !G.gm.loading) searchGames(0, true); else renderGames(); }
+    else if (t === 'games') { renderRecent(); if (G.gm.games === null && !G.gm.loading) searchGames(0, true); else renderGames(); loadFavIds(); }
     else if (t === 'favorites') loadFavorites();
-    else if (t === 'universe') renderUniverse();
-    else if (t === 'outfits') renderOutfits();
-    else if (t === 'watcher') loadWatcher();
+    else if (t === 'places') { renderUniverse(); loadFavIds(); }
   }
 
-  // joins with every selected account, exactly like the Join button on the Accounts page
+  // launches every selected account, exactly like the Launch button on the Accounts page
   function joinPlace(place, job) { startJoin(place, job || ''); }
   function usePlace(place, job) {
     setPlace(place); $('#job').value = job || '';
@@ -1463,6 +1660,7 @@
     st.appendChild(document.createTextNode(parts.join(' · ')));
     $('#sv-load').textContent = sv.busy || sv.finding ? 'Cancel' : 'Load servers';
     $('#sv-find').disabled = sv.busy || sv.finding;
+    gateJoins();
 
     if (sv.error && !sv.servers.length) { box.appendChild(stateBox("Couldn't load servers", sv.error, 'err', h('button', { class: 'btn', on: { click: loadServers } }, 'Try again'))); return; }
     if (sv.busy && !sv.servers.length) { box.appendChild(loadingBox('Asking Roblox for servers…')); return; }
@@ -1487,7 +1685,7 @@
         h('td', { class: 'dim', text: s.fps ? String(s.fps) : '' }),
         h('td', { class: 'ell', title: s.region || '', text: s.region || '' }),
         h('td', null, h('div', { class: 'acts' },
-          h('button', { class: 'btn btn-xs btn-primary', on: { click: function (e) { e.stopPropagation(); joinServer(s); } } }, other && pub ? 'Set' : 'Join'),
+          h('button', { class: 'btn btn-xs btn-primary', data: { join: '' }, on: { click: function (e) { e.stopPropagation(); joinServer(s); } } }, other && pub ? 'Set' : 'Join'),
           h('button', { class: 'btn btn-xs', title: 'Put this place and server in the launch panel', on: { click: function (e) { e.stopPropagation(); usePlace(parseId($('#sv-place').value) || listedPlace(), s.jobId); } } }, 'Use'),
           pub ? h('button', { class: 'btn btn-xs', title: s.block === 'blacklisted' ? 'Allow this server again' : 'Never pick this server for this place', on: { click: function (e) { e.stopPropagation(); blockServer(s, s.block !== 'blacklisted'); } } }, s.block === 'blacklisted' ? 'Unblock' : 'Block') : null,
           pub ? h('button', { class: 'btn btn-xs', title: 'Copy the Job ID', on: { click: function (e) { e.stopPropagation(); copy(s.id, 'the Job ID'); } } }, 'Copy') : null,
@@ -1496,6 +1694,7 @@
     box.appendChild(h('div', { class: 'wrap-x' }, h('table', { class: 't' },
       h('thead', null, h('tr', null, th('Job ID', 'c-job'), th('Type', 'c-type'), th('Players', 'c-pl', 'playing'), th('Score', 'c-score', 'score'), th('Ping', 'c-ping', 'ping'), th('FPS', 'c-fps', 'fps'), th('Region', 'c-reg'), th('', 'c-act'))), body)));
     if (list.length > shown.length) box.appendChild(h('p', { class: 'hint2', text: 'Showing the first ' + shown.length + ' of ' + list.length + ' servers. Sort by players or find a player to narrow it down.' }));
+    gateJoins();
     if (sv.more && !sv.busy) box.appendChild(h('div', { class: 'row' }, h('button', { class: 'btn', on: { click: function () { loadServerPages(sv.run, sv.listed, sv.more, 0); } } }, 'Load more servers')));
   }
 
@@ -1637,6 +1836,7 @@
       });
       box.appendChild(h('div', { class: 'wrap-x' }, h('table', { class: 't' },
         h('thead', null, h('tr', null, h('th', { scope: 'col', class: 'c-gname', text: 'Game' }), h('th', { scope: 'col', class: 'c-gid', text: 'Place ID' }), h('th', { scope: 'col', class: 'c-gnum', text: 'Playing' }), h('th', { scope: 'col', class: 'c-gnum', text: 'Like %' }), h('th', { scope: 'col', class: 'c-gact', text: '' }))), body)));
+      paintFavs(); gateJoins();
       return;
     }
     var grid = h('div', { class: 'ggrid' });
@@ -1651,6 +1851,7 @@
         h('div', { class: 'acts' }, actions(g))));
     });
     box.appendChild(grid);
+    paintFavs(); gateJoins();
     fillThumbs(box);
   }
 
@@ -1676,9 +1877,9 @@
 
   function gameButtons(g, extra) {
     var out = [
-      h('button', { class: 'btn btn-xs btn-primary', on: { click: function () { joinPlace(g.placeId, ''); } } }, 'Join'),
+      h('button', { class: 'btn btn-xs go', data: { join: '' }, on: { click: function () { joinPlace(g.placeId, ''); } } }, 'Launch'),
       h('button', { class: 'btn btn-xs', title: 'Put this place in the launch panel', on: { click: function () { usePlace(g.placeId, ''); showView('accounts'); } } }, 'Use'),
-      h('button', { class: 'btn btn-xs', on: { click: function () { call('favoriteAdd', { placeId: g.placeId, name: g.name || 'Game' }).then(function (r) { toast(r.added ? 'Added to favorites.' : 'Already in your favorites.'); }).catch(fail); } } }, '☆ Favorite'),
+      h('button', { class: 'btn btn-xs favbtn', 'aria-pressed': 'false', data: { fav: String(g.placeId) }, on: { click: function () { toggleFav(g); } } }, '☆ Favorite'),
       h('button', { class: 'btn btn-xs', on: { click: function () { copyMenu(g); } } }, 'Copy…')
     ];
     return out.concat(extra || []);
@@ -1706,6 +1907,24 @@
         return h('button', { title: 'Put this place in the launch panel', on: { click: function () { usePlace(g.placeId, ''); } } }, h('span', { class: 'pn', text: g.name || 'Place' }), h('span', { class: 'pid', text: String(g.placeId) }));
       })));
     }).catch(function () { wrap.hidden = true; });
+  }
+
+  // A private-server favorite of the same place does not count: this button must never remove a saved link.
+  function favOf(placeId) { return (G.fv.items || []).filter(function (f) { return f.placeId === placeId && !f.vip; })[0]; }
+  function paintFavs() {
+    $$('[data-fav]').forEach(function (b) {
+      var on = !!favOf(Number(b.dataset.fav));
+      b.textContent = on ? '★ Favorited' : '☆ Favorite'; b.setAttribute('aria-pressed', String(on));
+    });
+  }
+  function loadFavIds() {
+    call('favoritesList').then(function (r) { G.fv.items = r.favorites; paintFavs(); }).catch(function () {});
+  }
+  function toggleFav(g) {
+    var f = favOf(g.placeId);
+    var done = f ? call('favoriteRemove', { index: f.index, placeId: f.placeId }).then(function (r) { G.fv.items = r.favorites; toast('Removed from favorites.'); })
+      : call('favoriteAdd', { placeId: g.placeId, name: g.name || 'Game' }).then(function (r) { G.fv.items = r.list.favorites; toast(r.added ? 'Added to favorites.' : 'Already in your favorites.'); });
+    done.then(paintFavs).catch(function (e) { fail(e); loadFavIds(); });
   }
 
   // ----- games tab -----
@@ -1748,7 +1967,7 @@
     gameSet(box, fv.items.map(function (f) { return { placeId: f.placeId, name: f.name, index: f.index, vip: f.vip }; }), fv.list, function (g) {
       var ref = { index: g.index, placeId: g.placeId };
       return [
-        h('button', { class: 'btn btn-xs btn-primary', on: { click: function () { call('favoriteUse', ref).then(function (r) { joinPlace(r.placeId, r.jobId); }).catch(fail); } } }, g.vip ? 'Join (VIP)' : 'Join'),
+        h('button', { class: 'btn btn-xs go', data: { join: '' }, on: { click: function () { call('favoriteUse', ref).then(function (r) { joinPlace(r.placeId, r.jobId); }).catch(fail); } } }, g.vip ? 'Join (VIP)' : 'Launch'),
         h('button', { class: 'btn btn-xs', title: 'Put this place in the launch panel', on: { click: function () { call('favoriteUse', ref).then(function (r) { usePlace(r.placeId, r.jobId); showView('accounts'); }).catch(fail); } } }, 'Use'),
         h('button', { class: 'btn btn-xs', on: { click: function () {
           askText({ title: 'Rename favorite', label: 'Name', value: g.name, max: 100, ok: 'Rename' }).then(function (v) {
@@ -1775,16 +1994,19 @@
   function renderUniverse() {
     var un = G.un, box = $('#un-body'); clear(box);
     if (un.loading) { box.appendChild(loadingBox('Asking Roblox…')); return; }
-    if (un.error) { box.appendChild(stateBox("Couldn't load that universe", un.error, 'err')); return; }
-    if (!un.places) { box.appendChild(stateBox('No universe loaded', 'Enter a Universe ID (or look it up from a Place ID) to list every place in that game.')); return; }
-    if (!un.places.length) { box.appendChild(stateBox('No places', 'That universe has no places Roblox will list.')); return; }
+    if (un.error) { box.appendChild(stateBox("Couldn't load the places", un.error, 'err')); return; }
+    if (!un.places) { box.appendChild(stateBox('No places listed', 'Enter a Place ID to see every place inside that game.')); return; }
+    if (!un.places.length) { box.appendChild(stateBox('No places', 'Roblox lists no places for this game.')); return; }
     gameSet(box, un.places, false, function (g) { return gameButtons(g); });
   }
-  function universeFromPlace() {
-    var place = parseId($('#un-place').value);
+  function listPlaces() {
+    var place = parseId($('#un-place').value), un = G.un;
     if (!place) { toast("Enter a game's Place ID first.", true); return; }
+    if (un.loading) return;
     var args = { placeId: place }, a = actorId(); if (a !== null) args.userId = a;
-    call('universeOf', args).then(function (r) { $('#un-id').value = r.universeId; toast('Universe ID found.'); }).catch(fail);
+    un.loading = true; un.error = ''; un.places = null; renderUniverse();
+    call('universeOf', args).then(function (r) { $('#un-id').value = r.universeId; viewUniverse(); })
+      .catch(function (e) { un.loading = false; un.error = e.message; renderUniverse(); });
   }
   function viewUniverse() {
     var id = parseId($('#un-id').value), un = G.un;
@@ -1795,11 +2017,23 @@
   }
 
   // ----- outfits -----
+  function openOutfits(a) {
+    G.of.acc = a.userId;
+    var user = h('input', { class: 'field', id: 'of-user', maxlength: 50, value: G.of.user, autocomplete: 'off', spellcheck: 'false', on: { keydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); viewOutfits(); } } } });
+    openDialog(h('div', { class: 'dialog utils', role: 'dialog', 'aria-label': 'Outfits' },
+      h('div', { class: 'dhead' }, h('div', null, h('h1', { text: 'Outfits' }), h('p', { class: 'dsub', text: 'Outfits are worn on ' + label(a) + '.' })),
+        h('button', { class: 'icon-btn', 'aria-label': 'Close', on: { click: closeDialog } }, svg('M6 6l12 12M18 6 6 18'))),
+      h('div', { class: 'toolbar' }, h('label', { class: 'lbl-col' }, 'Username', user),
+        h('button', { class: 'btn btn-primary', on: { click: viewOutfits } }, 'View outfits'),
+        h('button', { class: 'btn', on: { click: function () { var id = G.of.acc; closeDialog(); wearCustom(id); } } }, 'Wear custom…')),
+      h('div', { class: 'pane', id: 'of-body' })));
+    renderOutfits();
+  }
   function renderOutfits() {
-    var of = G.of, box = $('#of-body'); clear(box);
+    var of = G.of, box = $('#of-body'); if (!box) return; clear(box);
     if (of.loading) { box.appendChild(loadingBox('Loading outfits…')); return; }
     if (of.error) { box.appendChild(stateBox("Couldn't load outfits", of.error, 'err')); return; }
-    if (!of.outfits) { box.appendChild(stateBox('No outfits loaded', 'Enter a username to see their saved outfits. You can wear one on the selected account.')); return; }
+    if (!of.outfits) { box.appendChild(stateBox('No outfits loaded', 'Enter a username to see their saved outfits.')); return; }
     if (!of.outfits.length) { box.appendChild(stateBox('No outfits', of.user + ' has no saved outfits (or they are private).')); return; }
     var grid = h('div', { class: 'ggrid' });
     of.outfits.forEach(function (o) {
@@ -1809,8 +2043,7 @@
           h('div', { class: 'ginfo' }, h('b', { class: 'gname', title: o.name, text: o.name }), h('span', { class: 'gmeta', text: 'Outfit ' + o.id }))),
         h('div', { class: 'acts' },
           h('button', { class: 'btn btn-xs btn-primary', on: { click: function () {
-            var id = needActor(); if (id === null) return;
-            call('outfitWear', { userId: id, outfitId: o.id }).then(function () { toast('Wearing ' + o.name + '.'); }).catch(fail);
+            call('outfitWear', { userId: of.acc, outfitId: o.id }).then(function () { toast('Wearing ' + o.name + '.'); }).catch(fail);
           } } }, 'Wear'),
           h('button', { class: 'btn btn-xs', on: { click: function () { call('outfitCopy', { outfitId: o.id }).then(function () { toast('Copied the avatar JSON.'); }).catch(fail); } } }, 'Copy JSON'))));
     });
@@ -1824,8 +2057,7 @@
     call('outfits', { username: name }).then(function (r) { of.outfits = r.outfits; of.loading = false; renderOutfits(); })
       .catch(function (e) { of.loading = false; of.error = e.message; renderOutfits(); });
   }
-  function wearCustom() {
-    var id = needActor(); if (id === null) return;
+  function wearCustom(id) {
     var ta = h('textarea', { class: 'field', rows: 10, placeholder: 'Paste avatar JSON', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Avatar JSON', maxlength: 200000 });
     var err = h('div', { class: 'formerr', role: 'alert' });
     var go = h('button', { class: 'btn btn-primary' }, 'Wear');
@@ -1869,7 +2101,6 @@
     var box = $('#wt-body'); clear(box);
     if (G.wtError) { box.appendChild(stateBox("Couldn't read the Watcher settings", G.wtError, 'err', h('button', { class: 'btn', on: { click: loadWatcher } }, 'Try again'))); return; }
     if (!G.wt) { box.appendChild(loadingBox('Loading…')); return; }
-    var card = h('section', { class: 'card wtcard' }, h('h2', { text: 'Roblox Watcher' }));
     WATCH.forEach(function (w) {
       var key = w[0], v = G.wt[key], ctl;
       if (w[3] === 'bool') {
@@ -1883,10 +2114,10 @@
         t.addEventListener('change', function () { setWatcher(key, t.value); });
         ctl = t;
       }
-      card.appendChild(h('div', { class: 'srow' + (w[2] ? ' top' : '') }, h('div', null, h('div', { class: 't1', text: w[1] }), w[2] ? h('div', { class: 't2', text: w[2] }) : null), ctl));
+      box.appendChild(h('div', { class: 'srow' + (w[2] ? ' top' : '') }, h('div', null, h('div', { class: 't1', text: w[1] }), w[2] ? h('div', { class: 't2', text: w[2] }) : null), ctl));
     });
-    card.appendChild(h('div', { class: 'btnrow' }, h('button', { class: 'btn', on: { click: function () { call('openRobloxLogs').catch(fail); } } }, 'Open Roblox logs folder')));
-    box.appendChild(card);
+    box.appendChild(h('div', { class: 'btnrow' }, h('button', { class: 'btn', on: { click: function () { call('openRobloxLogs').catch(fail); } } }, 'Open Roblox logs folder')));
+    paintSettings();
   }
 
   // ---------- confirm dialog ----------
@@ -2001,6 +2232,33 @@
     });
 
     $('#search').addEventListener('input', function (e) { S.query = e.target.value; renderAccounts(); });
+    menu($('#btn-tags'), $('#menu-tags'));
+    menu($('#btn-view'), $('#menu-view'));
+    $('#app').addEventListener('scroll', closeMenus);
+    $('#tags-clear').addEventListener('click', function () { S.tags = Object.create(null); renderAccounts(); });
+    $('#view-prio').addEventListener('change', function (e) { setSetting('sortPriority', e.target.checked); });
+    $('#view-col').addEventListener('change', function (e) { setSetting('customColumn', e.target.value); });
+    $('#groups').addEventListener('keydown', onRowKey);
+    $('#groups').addEventListener('keyup', function (e) { if (e.key === ' ' && e.target.closest('.rowbtn')) e.preventDefault(); });
+    $('#groups').addEventListener('focusin', function (e) {
+      var b = e.target.closest('.rowbtn'); if (!b) return;
+      S.roving = Number(b.dataset.id);
+      $$('#groups .rowbtn').forEach(function (x) { x.tabIndex = x === b ? 0 : -1; });
+    });
+    var t = $('#toast');
+    t.addEventListener('mouseenter', pauseToast); t.addEventListener('focusin', pauseToast);
+    t.addEventListener('mouseleave', resumeToast); t.addEventListener('focusout', function () { setTimeout(resumeToast); });
+    $('#d-tags').addEventListener('change', function () {
+      var a = selAccounts(), tags = splitTags($('#d-tags').value);
+      if (a.length !== 1) return;
+      if (tags.length > 20 || tags.some(function (x) { return x.length > 30; })) { toast('Tags must be short words (30 characters, at most 20 tags).', true); return; }
+      call('setTags', { userIds: [a[0].userId], tags: tags }).catch(fail);
+    });
+    $('#foot-keys').addEventListener('click', openShortcuts);
+    $('#foot-multi-btn').addEventListener('click', function () {
+      openSettings('launching');
+      $('#card-multi .sw').focus({ preventScroll: true });
+    });
     $('#btn-add').addEventListener('click', function () { openAdd(); });
     $('#btn-import').addEventListener('click', function () { openAdd('import'); });
     $('#btn-join').addEventListener('click', doJoin);
@@ -2022,9 +2280,10 @@
     $$('#clientbox [data-win]').forEach(function (b) { b.addEventListener('click', function () { var a = selAccounts()[0]; if (a) doWindow([a.userId], b.dataset.win); }); });
     $('#btn-newprofile').addEventListener('click', function () { openProfile(null); });
     $('#cf-add').addEventListener('click', addFieldRow);
-    for (var pi = 0; pi <= 10; pi++) $('#prio').appendChild(h('option', { value: String(pi), text: pi === 0 ? '0 (default)' : pi === 10 ? '10 (first)' : String(pi) }));
+    fillPriority($('#prio'));
     $('#prio').addEventListener('change', function () { var a = selAccounts(); if (a.length === 1) call('setPriority', { userIds: [a[0].userId], value: Number($('#prio').value) }).catch(fail); });
     $('#btn-utils').addEventListener('click', function () { var a = selAccounts(); if (a.length === 1) openUtils(a[0]); });
+    $('#btn-outfits').addEventListener('click', function () { var a = selAccounts(); if (a.length === 1) openOutfits(a[0]); });
 
     // window buttons (the title bar itself is a drag region in the CSS)
     $('#win-min').addEventListener('click', function () { call('winMinimize').catch(fail); });
@@ -2061,12 +2320,11 @@
     $('#fv-cards').addEventListener('click', function () { G.fv.list = false; renderFavorites(); });
     $('#fv-list').addEventListener('click', function () { G.fv.list = true; renderFavorites(); });
     $('#fv-current').addEventListener('click', favoriteCurrent);
-    $('#un-get').addEventListener('click', universeFromPlace);
+    $('#un-list').addEventListener('click', listPlaces);
     $('#un-view').addEventListener('click', viewUniverse);
-    enter('#un-place', universeFromPlace); enter('#un-id', viewUniverse);
-    $('#of-view').addEventListener('click', viewOutfits);
-    $('#of-custom').addEventListener('click', wearCustom);
-    enter('#of-user', viewOutfits);
+    enter('#un-place', listPlaces); enter('#un-id', viewUniverse);
+    menu($('#g-pick'), $('#menu-pick'));
+    $('#pick-filter').addEventListener('input', renderPick);
 
     // alias / description are saved when the field loses focus
     $('#alias').addEventListener('blur', function () { var a = selAccounts(); if (a.length === 1 && (a[0].alias || '') !== $('#alias').value) call('setAlias', { userId: a[0].userId, text: $('#alias').value }).catch(fail); });
@@ -2074,12 +2332,9 @@
 
     // settings
     buildExtraSettings();
+    wireSettings();
     $$('.sw[data-setting]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        var k = b.dataset.setting, next = b.getAttribute('aria-checked') !== 'true';
-        if (k === 'classicWindow') { k = 'modernUI'; next = !next; }
-        setSetting(k, next);
-      });
+      b.addEventListener('click', function () { setSetting(b.dataset.setting, b.getAttribute('aria-checked') !== 'true'); });
     });
     $$('[data-theme-btn]').forEach(function (b) { b.addEventListener('click', function () { call('setSetting', { key: 'theme', value: b.dataset.themeBtn }).then(applySettings).catch(fail); }); });
     $$('[data-accent-btn]').forEach(function (b) { b.addEventListener('click', function () { call('setSetting', { key: 'accent', value: b.dataset.accentBtn }).then(applySettings).catch(fail); }); });
@@ -2089,11 +2344,14 @@
     // backups
     $('#scope-all').addEventListener('click', function () { S.scope = 'all'; renderBackupScope(); });
     $('#scope-sel').addEventListener('click', function () { S.scope = 'selected'; renderBackupScope(); });
+    // the same 8 character minimum the app enforces (ModernBridge.Backup)
+    var backupProblem = function (p1, p2) { return p1.length < 8 ? 'The password must be at least 8 characters.' : p2 !== null && p1 !== p2 ? "The two passwords don't match." : ''; };
+    $('#bk-pw').addEventListener('blur', function () { $('#bk-err').textContent = this.value ? backupProblem(this.value, $('#bk-pw2').value || null) : ''; });
+    $('#bk-pw2').addEventListener('blur', function () { if (this.value) $('#bk-err').textContent = backupProblem($('#bk-pw').value, this.value); });
     $('#btn-backup').addEventListener('click', function () {
       var p1 = $('#bk-pw').value, p2 = $('#bk-pw2').value, err = $('#bk-err');
       err.textContent = '';
-      if (p1.length < 8) { err.textContent = 'The password must be at least 8 characters.'; return; }
-      if (p1 !== p2) { err.textContent = "The two passwords don't match."; return; }
+      var bad = backupProblem(p1, p2); if (bad) { err.textContent = bad; return; }
       call('backup', { scope: S.scope, userIds: S.scope === 'selected' ? selIds() : [], password: p1 }).then(function (r) {
         if (r.saved) { toast('Backed up ' + plural(r.count, 'account', 'accounts') + '.'); $('#bk-pw').value = ''; $('#bk-pw2').value = ''; loadBackupInfo(); }
       }).catch(function (e) { err.textContent = e.message; });
@@ -2160,7 +2418,9 @@
       else if (ctrl && (k === 'i' || k === 'I') && $('.optcards', overlay)) { e.preventDefault(); renderAddImport(currentAddBody()); }
       return;
     }
+    if ($('.menu:popover-open')) return; // Escape closes only the menu, the browser does that
     if (k === 'F5') e.preventDefault();
+    if (k === '?' && !ctrl && !typing(e.target)) { e.preventDefault(); openShortcuts(); return; }
     if (ctrl && (k === 'f' || k === 'F')) { e.preventDefault(); showView('accounts'); var s = $('#search'); s.focus(); s.select(); return; }
     if (k === 'Escape' && e.target === $('#search')) { if (S.query) { e.preventDefault(); $('#search').value = ''; S.query = ''; renderAccounts(); } else $('#search').blur(); return; }
     if (S.view !== 'accounts') return;
@@ -2170,13 +2430,22 @@
     }
     if (typing(e.target)) return;
 
-    if (ctrl && (k === 'a' || k === 'A')) { e.preventDefault(); setSelection(visibleOrder()); }
+    if (ctrl && (k === 'a' || k === 'A')) { e.preventDefault(); setSelection(visible().map(function (a) { return a.userId; })); }
     else if (k === 'Escape') { if (selIds().length) { e.preventDefault(); clearSelection(); } }
     else if (ctrl && (k === 'd' || k === 'D')) { e.preventDefault(); doFavorite(); }
     else if (k === 'F5') doCheck();
     else if (ctrl && (k === 'n' || k === 'N')) { e.preventDefault(); startBrowserLogin(); }
     else if (ctrl && (k === 'i' || k === 'I')) { e.preventDefault(); openAdd('import'); }
     else if (k === 'Delete') { e.preventDefault(); doRemove(); }
+  }
+
+  function openShortcuts() {
+    var keys = [['Ctrl F', 'Search'], ['Ctrl Enter', 'Launch'], ['Ctrl A', 'Select all'], ['Esc', 'Clear'], ['Shift click', 'Select a range'], ['Ctrl click', 'Add to the selection'],
+      ['Arrow keys', 'Move in the list'], ['Space', 'Select the row'], ['Ctrl D', 'Favorite'], ['F5', 'Check sessions'], ['Del', 'Remove'], ['Ctrl N', 'Log in with browser'], ['Ctrl I', 'Import cookies']];
+    openDialog(h('div', { class: 'dialog narrow', role: 'dialog', 'aria-label': 'Shortcuts' },
+      h('h2', { text: 'Shortcuts' }),
+      h('dl', { class: 'keys' }, keys.map(function (k) { return h('div', null, h('dt', null, h('kbd', { text: k[0] })), h('dd', { text: k[1] })); })),
+      h('div', { class: 'dfoot' }, h('button', { class: 'btn btn-primary', on: { click: closeDialog } }, 'Close'))));
   }
 
   function trapTab(e) {
@@ -2212,6 +2481,7 @@
       d.text ? h('p', { id: 'nd-b', class: 'ndtext', text: d.text }) : null,
       chk ? h('label', { class: 'ndchk' }, chk, d.remember) : null,
       h('div', { class: 'dfoot' }, btns));
+    closeMenus();
     if (!nd.prev) nd.prev = document.activeElement;
     clear(ndOverlay); ndOverlay.appendChild(box); ndOverlay.hidden = false;
     $('#app').inert = true;

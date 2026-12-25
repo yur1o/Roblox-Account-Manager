@@ -222,7 +222,7 @@ namespace RBX_Alt_Manager.Classes
             if (!F.Enabled) return No("Auto-rejoin is off");
             if (F.Paused) return No("Automatic recovery is paused");
             if (F.Orphan) return No("This client is not linked to an account");
-            if (!F.MultiRoblox) return No("Multi Roblox is off");
+            if (!F.MultiRoblox) return No("Multi-Roblox is off");
             if (!F.HasPlace) return No("The place is not known");
 
             ReasonInfo R = Reason(F.Code);
@@ -252,7 +252,7 @@ namespace RBX_Alt_Manager.Classes
             if (F.Orphan) return No("This client is not linked to an account");
             if (F.ClosedByUs || F.Kind != ExitKind.Crashed) return No("It was not a crash");
             if (F.RecoveryPending) return No("A rejoin is already scheduled");
-            if (!F.MultiRoblox) return No("Multi Roblox is off");
+            if (!F.MultiRoblox) return No("Multi-Roblox is off");
             if (!F.HasTarget) return No("The place it was launched with is not known");
             if (F.Code > 0 && Reason(F.Code).Verdict == Verdict.Never) return No("this reason is never relaunched automatically");
             if (F.AttemptsLastHour >= Math.Max(1, Math.Min(F.MaxPerHour, RelaunchMaxPerHourLimit))) return No("Hourly limit of " + F.MaxPerHour + " relaunches reached", true);

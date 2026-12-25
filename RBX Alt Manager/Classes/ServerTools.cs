@@ -52,7 +52,8 @@ namespace RBX_Alt_Manager.Classes
         {
             List<FavoriteGame> L = Load();
 
-            if (string.IsNullOrEmpty(Game.PrivateServer) && L.Find(x => x.Details?.placeId == Game.Details?.placeId) != null) return false;
+            // PlaceID stands in while Roblox's details are still loading, else two new favorites look like the same one
+            if (string.IsNullOrEmpty(Game.PrivateServer) && L.Find(x => (x.Details?.placeId ?? x.PlaceID) == (Game.Details?.placeId ?? Game.PlaceID)) != null) return false;
 
             L.Add(Game);
 

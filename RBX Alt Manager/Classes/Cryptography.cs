@@ -9,6 +9,9 @@ namespace RBX_Alt_Manager.Classes
     {
         public static byte[] RAMHeader = new byte[] { 82, 111, 98, 108, 111, 120, 32, 65, 99, 99, 111, 117, 110, 116, 32, 77, 97, 110, 97, 103, 101, 114, 32, 99, 114, 101, 97, 116, 101, 100, 32, 98, 121, 32, 105, 99, 51, 119, 48, 108, 102, 50, 50, 32, 64, 32, 103, 105, 116, 104, 117, 98, 46, 99, 111, 109, 32, 46, 46, 46, 46, 46, 46, 46 };
 
+        // True for a password-locked file. A file shorter than the header (an empty "[]" list, a damaged file) is simply not locked.
+        public static bool IsLocked(byte[] Data) => Data.Take(RAMHeader.Length).SequenceEqual(RAMHeader);
+
         public static byte[] Encrypt(string Content, byte[] Password)
         {
             if (string.IsNullOrEmpty(Content)) throw new ArgumentNullException("Missing Content");

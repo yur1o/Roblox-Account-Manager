@@ -173,7 +173,7 @@ namespace RBX_Alt_Manager.Classes
                     Penalty = LaunchPlanner.NextPenalty(O, Penalty);
 
                     if (O == LaunchPlanner.Outcome.Success) { I.State = Launched; I.Message = null; ErrorsInARow = 0; }
-                    else if (O == LaunchPlanner.Outcome.AccountProblem) { I.State = Failed; I.Message = Results[i].Contains("already being launched") ? "Already being launched." : "Session expired or refused by Roblox. Log in to this account again."; }
+                    else if (O == LaunchPlanner.Outcome.AccountProblem) { I.State = Failed; I.Message = Results[i].Contains("already being launched") ? "Already being launched." : "Needs a new login."; }
                     else if (O == LaunchPlanner.Outcome.RateLimited)
                     {
                         if (I.Retries++ == 0) { I.State = Queued; I.Message = "Roblox rate-limited this launch. Retrying after a pause."; Retry.Add(I); }
@@ -251,9 +251,7 @@ namespace RBX_Alt_Manager.Classes
 
         private static string Short(string Result)
         {
-            string First = (Result ?? string.Empty).Split('\n')[0].Replace("ERROR:", string.Empty).Trim();
-
-            First = RedactingPatternLayout.Redact(First);
+            string First = RedactingPatternLayout.Redact(LaunchPlanner.Reason(Result));
 
             return First.Length == 0 ? "Launch failed." : First.Length > 140 ? First.Substring(0, 140) : First;
         }

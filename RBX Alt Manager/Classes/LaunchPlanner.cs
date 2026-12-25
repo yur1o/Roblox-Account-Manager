@@ -116,7 +116,7 @@ namespace RBX_Alt_Manager.Classes
 
                 if (P.WaveCount > 1) L.Add($"The next wave starts {Num(O.DelaySeconds)} s after the last launch of the previous wave.");
 
-                L.Add($"The last launch begins about {Duration(P.EtaSeconds)} after you press Start, plus the time Roblox takes to answer each launch.");
+                if (P.EtaSeconds > 0) L.Add($"The last launch begins about {Duration(P.EtaSeconds)} after you press Start, plus the time Roblox takes to answer each launch.");
             }
 
             int Running = P.Skipped.Count(s => s.Reason.StartsWith("Already", StringComparison.Ordinal));
@@ -155,6 +155,16 @@ namespace RBX_Alt_Manager.Classes
             if (Result.Contains("Session Expired") || Result.Contains("Invalid Authentication Ticket") || Result.Contains("already being launched")) return Outcome.AccountProblem;
 
             return Outcome.Error;
+        }
+
+        // JoinServer's text for the modern window: no "ERROR:", and no token wording when the token request itself failed (the reason is then on the second line).
+        public static string Reason(string Result)
+        {
+            string[] Lines = (Result ?? string.Empty).Split(new[] { '\n' }, 2);
+
+            if (Lines[0].Contains("Invalid X-CSRF-Token") && Lines.Length == 2 && Lines[1].Trim().Length > 0) return Lines[1].Trim();
+
+            return Lines[0].Replace("ERROR:", string.Empty).Trim();
         }
 
         // Extra seconds to wait before the next launch. Rate limits back off hard, other errors gently, a good launch relaxes it again;
@@ -244,6 +254,7 @@ namespace RBX_Alt_Manager.Classes
             Assert(Classify("ERROR: Account Session Expired, re-add the account or try again. (Invalid X-CSRF-Token)\n[401 Unauthorized] x") == Outcome.AccountProblem, "classify expired");
             Assert(Classify("ERROR: Account Session Expired, re-add the account or try again. (Invalid X-CSRF-Token)\nCouldn't reach Roblox (network error or timeout).") == Outcome.Error, "classify network");
             Assert(Classify("ERROR: Invalid Authentication Ticket, re-add the account") == Outcome.AccountProblem, "classify ticket");
+            Assert(Reason("ERROR: Account Session Expired, re-add the account or try again. (Invalid X-CSRF-Token)\nCouldn't reach Roblox (network error or timeout).") == "Couldn't reach Roblox (network error or timeout)." && Reason("ERROR: Failed to launch: boom") == "Failed to launch: boom", "modern wording");
             Assert(Classify("ERROR: Failed to launch: boom") == Outcome.Error && Classify(null) == Outcome.Error, "classify other");
             Assert(NextPenalty(Outcome.RateLimited, 0) == 30 && NextPenalty(Outcome.RateLimited, 30) == 60 && NextPenalty(Outcome.RateLimited, 200) == MaxDelay, "rate limit backoff doubles to the cap");
             Assert(NextPenalty(Outcome.Error, 0) == 5 && NextPenalty(Outcome.Error, 5) == 10, "error backoff");

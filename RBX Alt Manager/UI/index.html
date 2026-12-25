@@ -49,19 +49,17 @@
 <div class="app" id="app">
 
   <nav class="side" id="side" aria-label="Main">
-    <div class="brand">
-      <div class="brand-name">Account<br>Manager</div>
-    </div>
     <button class="navbtn active" data-nav="accounts" aria-current="page"><span class="dot"></span>Accounts<span class="count" id="nav-count"></span></button>
     <button class="navbtn" data-nav="live"><span class="dot"></span>Live</button>
     <button class="navbtn" data-nav="games"><span class="dot"></span>Servers &amp; Games</button>
     <button class="navbtn" data-nav="activity"><span class="dot"></span>Activity</button>
     <button class="navbtn" data-nav="backups"><span class="dot"></span>Backups</button>
     <button class="navbtn" data-nav="settings"><span class="dot"></span>Settings</button>
-    <div class="sidefoot" aria-label="Features">
-      <div><span>Web API</span><b id="foot-web">Off</b></div>
-      <div><span>Multi-Roblox</span><b id="foot-multi">Off</b></div>
-      <div><span>Account Control</span><b id="foot-ctl">Off</b></div>
+    <div class="sidefoot">
+      <button type="button" id="foot-multi-btn" title="Open the Multi-Roblox setting"><span>Multi-Roblox</span><b id="foot-multi">Off</b></button>
+      <div id="foot-web" hidden><span>Web API</span><b>On</b></div>
+      <div id="foot-ctl" hidden><span>Account Control</span><b>On</b></div>
+      <button type="button" id="foot-keys" title="Keyboard shortcuts (?)"><span>Shortcuts</span><kbd>?</kbd></button>
     </div>
   </nav>
 
@@ -75,7 +73,7 @@
       <div class="head-actions">
       <label class="search">
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
-        <input id="search" type="search" aria-label="Search accounts" placeholder="Search name, alias, tag, field…" autocomplete="off" spellcheck="false">
+        <input id="search" type="search" aria-label="Search accounts" placeholder="Search accounts" title="Search name, alias, tag, field…" autocomplete="off" spellcheck="false">
         <kbd>Ctrl F</kbd>
       </label>
       <button class="btn" id="btn-import">Import cookies</button>
@@ -83,7 +81,19 @@
       </div>
     </div>
 
-    <div class="chips" role="group" aria-label="Filters" id="chips"></div>
+    <div class="filters" role="group" aria-label="Filters">
+      <div class="chips" id="chips"></div>
+      <button type="button" class="chip menubtn" id="btn-tags"><span id="tags-label">Tags</span><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m6 9 6 6 6-6"></path></svg></button>
+      <div class="menu" popover id="menu-tags" role="group" aria-label="Tags">
+        <div class="checklist" id="tag-list"></div>
+        <button type="button" class="btn btn-sm btn-quiet" id="tags-clear">Clear tags</button>
+      </div>
+      <button type="button" class="chip menubtn" id="btn-view">View<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m6 9 6 6 6-6"></path></svg></button>
+      <div class="menu" popover id="menu-view" role="group" aria-label="View">
+        <label class="chk"><input type="checkbox" id="view-prio">Priority first</label>
+        <label class="lbl-col" id="view-col-box">Extra column<select class="field" id="view-col"></select></label>
+      </div>
+    </div>
 
     <section class="runpanel" id="runpanel" aria-label="Launch progress" hidden></section>
     <section class="clientbar" id="clientbar" aria-label="Roblox clients without an account" hidden></section>
@@ -103,9 +113,7 @@
     </div>
 
     <div class="statusbar">
-      <span id="status-left" role="status"></span>
-      <span class="hint">F5 check · Ctrl D favorite · Ctrl A all · Del remove · Ctrl Enter join</span>
-    </div>
+      <span id="status-left" role="status"></span>    </div>
   </main>
 
   <!-- ===== Live ===== -->
@@ -129,7 +137,11 @@
     <div class="head">
       <div class="title">
         <h1>Servers &amp; Games</h1>
-        <p class="sub" id="g-actor"></p>
+      </div>
+      <button type="button" class="btn menubtn" id="g-pick"><span id="g-pick-label">Choose accounts</span><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m6 9 6 6 6-6"></path></svg></button>
+      <div class="menu" popover id="menu-pick" role="group" aria-label="Accounts to launch with">
+        <input class="field" id="pick-filter" type="search" aria-label="Filter accounts" placeholder="Filter accounts" autocomplete="off" spellcheck="false" hidden>
+        <div class="checklist" id="pick-list"></div>
       </div>
     </div>
     <div class="seg tabs" id="gtabs" role="group" aria-label="Sections"></div>
@@ -137,12 +149,11 @@
     <section class="pane" data-gpane="servers" aria-label="Servers">
       <div class="toolbar">
         <label class="lbl-col">Place ID<input class="field mono-in" id="sv-place" inputmode="numeric" autocomplete="off" spellcheck="false"></label>
-        <label class="lbl-col">Other place ID (optional)<input class="field mono-in" id="sv-other" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="Same game, other place"></label>
         <button class="btn btn-primary" id="sv-load">Load servers</button>
       </div>
       <div class="toolbar" id="sv-smart">
-        <button class="btn" id="sv-bestsort" title="Sort the list by score, best first">Best first</button>
-        <button class="btn" id="sv-best" title="Join the highest-scoring server that is not full or blacklisted">Join best server</button>
+        <button class="btn" id="sv-bestsort" title="Sort the list by score, best first" disabled>Best first</button>
+        <button class="btn" id="sv-best" title="Join the highest-scoring server that is not full or blacklisted" disabled>Join best server</button>
         <button class="btn" id="sv-blacklist" title="Servers this app will never pick for this place">Blacklist…</button>
         <button class="btn btn-quiet" id="sv-clearhist" title="Forget the servers you joined, failed or were disconnected from">Clear history…</button>
       </div>
@@ -150,7 +161,11 @@
         <label class="lbl-col">Find a player in these servers<input class="field" id="sv-user" maxlength="50" autocomplete="off" spellcheck="false" placeholder="Roblox username"></label>
         <button class="btn" id="sv-find">Find player</button>
       </div>
-      <p class="hint2" id="sv-hint">With an other place ID set, Join sets the server for the selected account's next teleport instead of launching.</p>
+      <details class="adv">
+        <summary>Advanced: pick the server for the next teleport</summary>
+        <label class="lbl-col">Place ID you will be moved to<input class="field mono-in" id="sv-other" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="sv-hint"></label>
+        <p class="hint2" id="sv-hint">For games that teleport you, such as a lobby that moves you to a match: enter the match's place ID, load its servers and press Set, and your next teleport goes to that server.</p>
+      </details>
       <div class="statusline" id="sv-status" role="status"></div>
       <div id="sv-body"></div>
     </section>
@@ -182,27 +197,20 @@
       <div id="fv-body"></div>
     </section>
 
-    <section class="pane" data-gpane="universe" aria-label="Universe" hidden>
+    <section class="pane" data-gpane="places" aria-label="Places" hidden>
+      <p class="hint2">All places inside one game.</p>
       <div class="toolbar">
         <label class="lbl-col">Place ID<input class="field mono-in" id="un-place" inputmode="numeric" autocomplete="off" spellcheck="false"></label>
-        <button class="btn" id="un-get">Get universe ID</button>
-        <label class="lbl-col">Universe ID<input class="field mono-in" id="un-id" inputmode="numeric" autocomplete="off" spellcheck="false"></label>
-        <button class="btn btn-primary" id="un-view">View games</button>
+        <button class="btn btn-primary" id="un-list">List places</button>
       </div>
+      <details class="adv">
+        <summary>Advanced</summary>
+        <div class="toolbar">
+          <label class="lbl-col">Universe ID<input class="field mono-in" id="un-id" inputmode="numeric" autocomplete="off" spellcheck="false"></label>
+          <button class="btn" id="un-view">List by universe ID</button>
+        </div>
+      </details>
       <div id="un-body"></div>
-    </section>
-
-    <section class="pane" data-gpane="outfits" aria-label="Outfits" hidden>
-      <div class="toolbar">
-        <label class="lbl-col">Username<input class="field" id="of-user" maxlength="50" autocomplete="off" spellcheck="false"></label>
-        <button class="btn btn-primary" id="of-view">View outfits</button>
-        <button class="btn" id="of-custom">Wear custom…</button>
-      </div>
-      <div id="of-body"></div>
-    </section>
-
-    <section class="pane" data-gpane="watcher" aria-label="Watcher" hidden>
-      <div id="wt-body"></div>
     </section>
   </main>
 
@@ -218,11 +226,11 @@
       <div class="lbl-col">
         <div class="lbl-row"><label for="place">Place ID</label><button class="link-btn" id="btn-choose">Choose game</button></div>
         <input class="field mono-in" id="place" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="place-name">
-        <div class="place-name" id="place-name" role="status"></div>
+        <div class="place-name" id="place-name" role="status"><img id="place-icon" alt="" referrerpolicy="no-referrer" hidden><span id="place-title"></span></div>
       </div>
       <label class="lbl-col">Job ID (optional)<input class="field mono-in" id="job" placeholder="Any server" autocomplete="off" spellcheck="false"></label>
     </div>
-    <button class="joinbtn" id="btn-join"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12-7.5z"></path></svg>Join server<kbd>Ctrl Enter</kbd></button>
+    <button class="joinbtn" id="btn-join"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12-7.5z"></path></svg>Launch<kbd>Ctrl Enter</kbd></button>
     <div class="grid2">
       <button class="btn" id="btn-follow">Follow user</button>
       <button class="btn" id="btn-servers">Server list</button>
@@ -243,6 +251,7 @@
         <button class="btn btn-sm" id="btn-relogin">Log in again</button>
       </div>
       <label class="lbl-col">Alias<input class="field" id="alias" maxlength="50" autocomplete="off" spellcheck="false"></label>
+      <label class="lbl-col">Tags<input class="field" id="d-tags" maxlength="400" autocomplete="off" spellcheck="false" placeholder="Comma-separated"></label>
       <label class="lbl-col">Description<textarea class="field" id="desc" rows="3" maxlength="5000" spellcheck="false"></textarea></label>
       <div class="clientbox" id="clientbox" hidden>
         <div class="lbl">Roblox client</div>
@@ -259,7 +268,7 @@
         <div class="lbl-row"><div class="lbl">Custom fields</div><button class="link-btn" id="cf-add">Add field</button></div>
         <div class="cf-list" id="cf-list"></div>
       </div>
-      <button class="link-btn" id="btn-utils">Account utilities…</button>
+      <div class="lbl-row"><button class="link-btn" id="btn-utils">Account utilities…</button><button class="link-btn" id="btn-outfits">Outfits…</button></div>
     </div>
   </aside>
 
@@ -269,55 +278,62 @@
       <h1>Settings</h1>
       <p class="sub">Risky options stay off until you turn them on, and each says why.</p>
     </div>
-    <div class="cards">
-      <section class="card">
-        <h2>Appearance</h2>
-        <div class="srow"><span>Theme</span>
-          <div class="seg" role="group" aria-label="Theme"><button data-theme-btn="dark" aria-pressed="true">Dark</button><button data-theme-btn="light" aria-pressed="false">Light</button></div>
-        </div>
-        <div class="srow"><span>Accent</span>
-          <div class="swatches" role="group" aria-label="Accent colour">
-            <button class="swatch s-lime" data-accent-btn="lime" aria-label="Lime" aria-pressed="true"></button>
-            <button class="swatch s-periwinkle" data-accent-btn="periwinkle" aria-label="Periwinkle" aria-pressed="false"></button>
-            <button class="swatch s-orange" data-accent-btn="orange" aria-label="Orange" aria-pressed="false"></button>
-            <button class="swatch s-cyan" data-accent-btn="cyan" aria-label="Cyan" aria-pressed="false"></button>
+    <div class="setwrap">
+      <div class="setnav">
+        <input class="field" id="set-search" type="search" aria-label="Search settings" placeholder="Search settings" autocomplete="off" spellcheck="false">
+        <nav class="setlist" id="set-list" aria-label="Settings sections"></nav>
+      </div>
+      <div class="setbody" id="setbody">
+        <section class="card" data-sec="launching" aria-label="Launching">
+          <h2>Launching</h2>
+          <div class="srow top" id="card-multi"><div><div class="t1">Multi-Roblox: run several games at once</div><div class="t2 warn">Use with caution. Roblox doesn't support running several games at once, and some games don't allow alt accounts.</div><div class="t2" id="multi-status" role="status"></div></div><button class="sw" role="switch" aria-checked="false" aria-label="Multi-Roblox" data-setting="multiRoblox"><span></span></button></div>
+          <button class="btn" id="btn-tray" hidden>Close Roblox in the tray</button>
+        </section>
+        <section class="card" data-sec="accounts" aria-label="Accounts">
+          <h2>Accounts</h2>
+        </section>
+        <section class="card" data-sec="games" aria-label="Games running">
+          <h2>Games running</h2>
+        </section>
+        <section class="card" data-sec="watcher" aria-label="Watcher">
+          <h2>Watcher</h2>
+          <div class="setrows" id="wt-body"></div>
+        </section>
+        <section class="card" data-sec="discord" aria-label="Discord alerts">
+          <h2>Discord alerts</h2>
+        </section>
+        <section class="card" data-sec="security" id="card-security" aria-label="Security">
+          <h2>Security</h2>
+          <div class="infobox">
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path id="enc-shackle" d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>
+            <div><b id="enc-title">Locked to your Windows account</b><span id="enc-sub">Other Windows users on this PC can't read your accounts.</span></div>
           </div>
-        </div>
-        <div class="srow"><span>Hide usernames</span><button class="sw" role="switch" aria-checked="false" aria-label="Hide usernames" data-setting="hideUsernames"><span></span></button></div>
-      </section>
-
-      <section class="card">
-        <h2>Multi-Roblox</h2>
-        <div class="srow top"><div><div class="t1">Run several Roblox games at once</div><div class="t2 warn">Use with caution. Roblox doesn't support running several games at once, and some games don't allow alt accounts.</div><div class="t2" id="multi-status" role="status"></div></div><button class="sw" role="switch" aria-checked="false" aria-label="Multi-Roblox" data-setting="multiRoblox"><span></span></button></div>
-        <button class="btn" id="btn-tray" hidden>Close Roblox in the tray</button>
-      </section>
-
-      <section class="card">
-        <h2>Sessions</h2>
-        <div class="srow top"><div><div class="t1">Check all sessions every 6 hours</div><div class="t2">One account at a time, stops if Roblox rate-limits.</div></div><button class="sw" role="switch" aria-checked="false" aria-label="Check all sessions every 6 hours" data-setting="periodicSessionCheck"><span></span></button></div>
-        <div class="srow top"><div><div class="t1">Auto cookie refresh</div><div class="t2 warn">Signs accounts unused for 20+ days out of every other device.</div></div><button class="sw" role="switch" aria-checked="false" aria-label="Auto cookie refresh" data-setting="autoCookieRefresh"><span></span></button></div>
-        <div class="srow"><span>Record activity history</span><button class="sw" role="switch" aria-checked="true" aria-label="Record activity history" data-setting="activityLog"><span></span></button></div>
-      </section>
-
-      <section class="card" id="card-security">
-        <h2>Security</h2>
-        <div class="infobox">
-          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path id="enc-shackle" d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>
-          <div><b id="enc-title">Locked to your Windows account</b><span id="enc-sub">Other Windows users on this PC can't read your accounts.</span></div>
-        </div>
-        <div class="btnrow">
-          <button class="btn" id="btn-encryption" title="Choose how your account file is locked">Change encryption method…</button>
-          <button class="btn btn-warn" id="btn-clearpw">Clear saved passwords</button>
-        </div>
-        <div class="hint2">Changing the encryption method asks for your current password first if you use one.</div>
-      </section>
-
-      <section class="card" id="card-advanced">
-        <h2>Advanced</h2>
-        <div class="srow top"><div><div class="t1">Local web API</div><div class="t2" id="web-sub">Password required · port <span class="mono" id="web-port">7963</span></div></div><button class="sw" role="switch" aria-checked="false" aria-label="Local web API" data-setting="webApi"><span></span></button></div>
-        <div class="srow top"><div><div class="t1">Account Control</div><div class="t2 warn">Needs a third-party script executor. Ban risk.</div></div><button class="sw" role="switch" aria-checked="false" aria-label="Account Control" data-setting="accountControl"><span></span></button></div>
-        <div class="srow top"><div><div class="t1">Use classic window</div><div class="t2">The older desktop window. Applies after you restart the app.</div></div><button class="sw" role="switch" aria-checked="false" aria-label="Use classic window" data-setting="classicWindow"><span></span></button></div>
-      </section>
+          <div class="srow top"><div><div class="t1">Encryption method</div><div class="t2">Changing it asks for your current password first if you use one.</div></div><button class="btn btn-sm" id="btn-encryption" title="Choose how your account file is locked">Change encryption method…</button></div>
+          <div class="srow"><span>Saved passwords</span><button class="btn btn-sm btn-warn" id="btn-clearpw">Clear saved passwords</button></div>
+        </section>
+        <section class="card" data-sec="web" aria-label="Web API">
+          <h2>Web API</h2>
+          <div class="srow top"><div><div class="t1">Local web API</div><div class="t2" id="web-sub">Password required · port <span class="mono" id="web-port">7963</span></div></div><button class="sw" role="switch" aria-checked="false" aria-label="Local web API" data-setting="webApi"><span></span></button></div>
+        </section>
+        <section class="card" data-sec="appearance" aria-label="Appearance">
+          <h2>Appearance</h2>
+          <div class="srow"><span>Theme</span>
+            <div class="seg" role="group" aria-label="Theme"><button data-theme-btn="dark" aria-pressed="true">Dark</button><button data-theme-btn="light" aria-pressed="false">Light</button></div>
+          </div>
+          <div class="srow"><span>Accent</span>
+            <div class="swatches" role="group" aria-label="Accent colour">
+              <button class="swatch s-lime" data-accent-btn="lime" aria-label="Lime" aria-pressed="true"></button>
+              <button class="swatch s-periwinkle" data-accent-btn="periwinkle" aria-label="Periwinkle" aria-pressed="false"></button>
+              <button class="swatch s-orange" data-accent-btn="orange" aria-label="Orange" aria-pressed="false"></button>
+              <button class="swatch s-cyan" data-accent-btn="cyan" aria-label="Cyan" aria-pressed="false"></button>
+            </div>
+          </div>
+        </section>
+        <section class="card" data-sec="app" aria-label="App">
+          <h2>App</h2>
+        </section>
+        <p class="hint2" id="set-none" role="status" hidden>No settings match.</p>
+      </div>
     </div>
   </main>
 
@@ -332,8 +348,9 @@
         <div class="ic accent"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-width="2.2"><path d="M12 15V3M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"></path></svg></div>
         <div><h2>Back up accounts</h2><p class="desc">Saves an encrypted <span class="mono">.rambak</span> file you can restore on any PC.</p></div>
         <div class="seg" role="group" aria-label="What to back up"><button id="scope-all" aria-pressed="true">All accounts</button><button id="scope-sel" aria-pressed="false">Selected</button></div>
-        <label class="lbl-col">Backup password<input class="field" type="password" id="bk-pw" autocomplete="new-password" spellcheck="false"></label>
+        <label class="lbl-col">Backup password (at least 8 characters)<input class="field" type="password" id="bk-pw" autocomplete="new-password" spellcheck="false"></label>
         <label class="lbl-col">Type it again<input class="field" type="password" id="bk-pw2" autocomplete="new-password" spellcheck="false"></label>
+        <p class="hint2">If you forget it, this backup can't be opened.</p>
         <div class="warnbox"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path></svg>This file holds your login sessions. Anyone with the file and the password can use these accounts. Keep it private.</div>
         <div class="formerr" id="bk-err" role="alert"></div>
         <button class="bigbtn" id="btn-backup">Save backup…</button>
@@ -373,7 +390,7 @@
 
 <div id="overlay" class="overlay" hidden></div>
 <div id="dlg-overlay" class="overlay dlg-overlay" hidden></div>
-<div id="toast" role="status" aria-live="polite" hidden></div>
+<div id="toast" role="status" hidden></div>
 <script src="app.js"></script>
 </body>
 </html>
