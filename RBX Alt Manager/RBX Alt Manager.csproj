@@ -403,7 +403,9 @@
     <Compile Include="Classes\Webhook.cs" />
     <Compile Include="Classes\WebhookLogic.cs" />
     <Compile Include="Classes\LaunchRunner.cs" />
+    <Compile Include="Classes\PageBridge.cs" />
     <Compile Include="Classes\ModernBridge.cs" />
+    <Compile Include="Classes\DashboardBridge.cs" />
     <Compile Include="Classes\ModernBridge.Clients.cs">
       <DependentUpon>ModernBridge.cs</DependentUpon>
     </Compile>
@@ -423,6 +425,12 @@
     <Compile Include="Forms\BrowserWindow.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="Forms\WebWindow.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\DashboardWindow.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="Forms\ModernShell.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -434,6 +442,18 @@
     </EmbeddedResource>
     <EmbeddedResource Include="UI\app.js">
       <LogicalName>ui/app.js</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="UI\common.js">
+      <LogicalName>ui/common.js</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="UI\dashboard.html">
+      <LogicalName>ui/dashboard.html</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="UI\dashboard.css">
+      <LogicalName>ui/dashboard.css</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="UI\dashboard.js">
+      <LogicalName>ui/dashboard.js</LogicalName>
     </EmbeddedResource>
     <Compile Include="Classes\RobloxProcess.cs" />
     <Compile Include="Classes\RobloxWatcher.cs" />

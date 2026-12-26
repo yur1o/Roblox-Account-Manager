@@ -3,81 +3,7 @@
 (function () {
   'use strict';
 
-  var wv = window.chrome && window.chrome.webview;
-
-  // ---------- tiny helpers ----------
-  function $(s, r) { return (r || document).querySelector(s); }
-  function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
-
-  function h(tag, props) {
-    var el = document.createElement(tag);
-    props = props || {};
-    Object.keys(props).forEach(function (k) {
-      var v = props[k];
-      if (v === undefined || v === null || v === false) return;
-      if (k === 'class') el.className = v;
-      else if (k === 'text') el.textContent = v;
-      else if (k === 'on') Object.keys(v).forEach(function (ev) { el.addEventListener(ev, v[ev]); });
-      else if (k === 'data') Object.keys(v).forEach(function (d) { el.dataset[d] = v[d]; });
-      else if (v === true) el.setAttribute(k, '');
-      else el.setAttribute(k, v);
-    });
-    for (var i = 2; i < arguments.length; i++) append(el, arguments[i]);
-    return el;
-  }
-  function append(el, c) {
-    if (c === null || c === undefined || c === false) return;
-    if (Array.isArray(c)) c.forEach(function (x) { append(el, x); });
-    else el.appendChild(typeof c === 'string' || typeof c === 'number' ? document.createTextNode(String(c)) : c);
-  }
-  function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); }
-  // Lucide icons (ISC licence); size and stroke come from app.css
-  var ICONS = {
-    x: 'M18 6 6 18M6 6l12 12',
-    'chevron-right': 'm9 18 6-6-6-6',
-    'arrow-up': 'm5 12 7-7 7 7M12 19V5',
-    'arrow-down': 'M12 5v14m7-7-7 7-7-7',
-    'triangle-alert': 'm21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3M12 9v4M12 17h.01',
-    ellipsis: 'M11 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0M18 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0M4 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0',
-    star: 'M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z'
-  };
-  function svg(name) {
-    var ns = 'http://www.w3.org/2000/svg';
-    var s = document.createElementNS(ns, 'svg');
-    s.setAttribute('aria-hidden', 'true'); s.setAttribute('viewBox', '0 0 24 24');
-    var p = document.createElementNS(ns, 'path'); p.setAttribute('d', ICONS[name]); s.appendChild(p);
-    return s;
-  }
-  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
-
-  // ---------- bridge ----------
-  var seq = 0, pending = {};
-
-  function call(cmd, args) {
-    return new Promise(function (resolve, reject) {
-      if (!wv) { reject(new Error('Open this page inside Roblox Account Manager.')); return; }
-      var id = ++seq;
-      pending[id] = { resolve: resolve, reject: reject };
-      wv.postMessage({ id: id, cmd: cmd, args: args || {} });
-    });
-  }
-  function callWithFile(cmd, file) {
-    return new Promise(function (resolve, reject) {
-      if (!wv || !wv.postMessageWithAdditionalObjects) { reject(new Error('Drag and drop is not available here, click to choose the file.')); return; }
-      var id = ++seq;
-      pending[id] = { resolve: resolve, reject: reject };
-      wv.postMessageWithAdditionalObjects({ id: id, cmd: cmd, args: {} }, [file]);
-    });
-  }
-  if (wv) wv.addEventListener('message', function (e) {
-    var m = e.data;
-    if (!m || typeof m !== 'object') return;
-    if (m.event) { onEvent(m.event, m.data); return; }
-    var p = pending[m.id];
-    if (!p) return;
-    delete pending[m.id];
-    if (m.ok) p.resolve(m.data); else p.reject(new Error(m.error || 'Something went wrong.'));
-  });
+  listen(onEvent);
 
   // ---------- state ----------
   var S = {
@@ -94,47 +20,7 @@
   function label(a) { return a.alias || a.username || 'Hidden account'; }
   function initial(a) { var t = (a.alias || a.username || '?').trim(); return (t.charAt(0) || '?').toUpperCase(); }
 
-  // Errors and toasts with an action stay 10 seconds; every toast waits while it is hovered or focused.
-  var toastTimer = null, toastLeft = 0, toastAt = 0;
-  function toast(text, isErr, action) {
-    var t = $('#toast');
-    clear(t);
-    t.setAttribute('role', isErr ? 'alert' : 'status');
-    t.className = isErr ? 'err' : '';
-    var hide = function () { pauseToast(); t.hidden = true; };
-    append(t, [h('span', { class: 'tx', text: text, title: text }), // title: the live view cuts long ones off
-      action ? h('button', { type: 'button', on: { click: function () { hide(); action.run(); } } }, action.label) : null,
-      isErr ? h('button', { type: 'button', class: 'x', 'aria-label': 'Close', on: { click: hide } }, svg('x')) : null]);
-    t.hidden = false;
-    pauseToast();
-    toastLeft = isErr || action ? 10000 : 3500;
-    resumeToast();
-  }
-  function pauseToast() {
-    if (!toastTimer) return;
-    clearTimeout(toastTimer); toastTimer = null;
-    toastLeft = Math.max(1000, toastLeft - (Date.now() - toastAt));
-  }
-  function resumeToast() {
-    var t = $('#toast');
-    if (toastTimer || t.hidden || t.matches(':hover') || t.contains(document.activeElement)) return;
-    toastAt = Date.now();
-    toastTimer = setTimeout(function () { toastTimer = null; t.hidden = true; }, toastLeft);
-  }
-  function fail(e) { toast(e && e.message ? e.message : 'Something went wrong.', true); }
-
   // ---------- time ----------
-  function rel(ms) {
-    if (!ms) return 'Never';
-    var s = Math.max(0, (Date.now() - ms) / 1000);
-    if (s < 60) return 'just now';
-    if (s < 3600) return Math.floor(s / 60) + ' min ago';
-    if (s < 86400) return Math.floor(s / 3600) + ' h ago';
-    var d = Math.floor(s / 86400);
-    if (d < 60) return plural(d, 'day', 'days') + ' ago';
-    var dt = new Date(ms); // short so it fits the Last used column: "Jun 12" this year, "Jun 2025" before
-    return dt.toLocaleDateString(undefined, dt.getFullYear() === new Date().getFullYear() ? { month: 'short', day: 'numeric' } : { month: 'short', year: 'numeric' });
-  }
   function clock(ms) { return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }); }
   function dayLabel(ms) {
     var d = new Date(ms), n = new Date();
@@ -174,7 +60,7 @@
   function visibleOrder() { var out = []; groups(visible()).forEach(function (g) { if (!folded(g.key)) g.items.forEach(function (a) { out.push(a.userId); }); }); return out; }
 
   // ---------- rendering: accounts ----------
-  function renderAll() { renderNav(); renderAccounts(); renderLaunch(); renderSettings(); renderBackupScope(); renderLive(); }
+  function renderAll() { renderNav(); renderAccounts(); renderLaunch(); renderSettings(); renderBackupScope(); }
 
   function multiLabel(st) { return !st.multiRoblox || st.multiState === 'off' || !st.multiState ? 'Off' : st.multiState === 'waiting' ? 'Waiting for Roblox to close' : 'Active'; }
 
@@ -275,8 +161,6 @@
   var CL = { clients: [], exits: [], pending: [] };
   function hideCols() { return !!(S.settings && S.settings.hideClientCols); }
   function clientsOf(id) { return CL.clients.filter(function (c) { return c.userId === id; }); }
-  function memText(mb) { return mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : mb + ' MB'; }
-  function cap1(t) { return t.charAt(0).toUpperCase() + t.slice(1); }
 
   // What the table and the details panel say about one account's client.
   function runState(a) {
@@ -313,8 +197,22 @@
       var a = byId(Number(tr.dataset.uid)), old = tr.querySelector('td.c-stat');
       if (a && old) old.replaceWith(statCell(a));
     });
-    renderClientBar(); renderClientBox(); renderLive();
+    renderClientBar(); renderClientBox(); renderDashCount();
     $('.tb-dot').classList.toggle('on', CL.clients.length > 0); // the app's light: a game is running
+  }
+
+  // The Dashboard button says how many games need attention, the way the Dashboard's tiles do.
+  function renderDashCount() {
+    var parts = [], n = 0;
+    function add(count, word) { if (count) { n += count; parts.push(count + ' ' + word); } }
+    add(CL.clients.filter(function (c) { return c.hung; }).length, 'not responding');
+    add(CL.clients.filter(function (c) { return !c.hung && c.state === 'disconnected'; }).length, 'disconnected');
+    add(crashedExits(CL).filter(function (e) { return !CL.pending.some(function (p) { return p.userId === e.userId; }); }).length, 'crashed');
+    var tip = n ? plural(n, 'game needs', 'games need') + ' attention: ' + parts.join(', ') : '';
+    var b = $('#nav-dash'), badge = $('#dash-count');
+    badge.textContent = n ? String(n) : ''; badge.hidden = !n;
+    b.title = tip || 'Open the Game Dashboard';
+    if (n) b.setAttribute('aria-label', 'Dashboard. ' + tip); else b.removeAttribute('aria-label');
   }
 
   function renderClientBar() {
@@ -819,118 +717,6 @@
     if (v === 'activity') loadActivity();
     if (v === 'backups') { loadBackupInfo(); renderBackupScope(); }
     if (v === 'settings') { paintSettings(); refreshSettings(); if (setSec === 'watcher') loadWatcher(); }
-    document.body.classList.toggle('live-view', v === 'live');
-    if (v === 'live') { $('#app').scrollTop = 0; loadClients(); renderLive(); }
-    else { document.body.classList.remove('spotting'); sendLayout(); } // at once: the feeds must not linger over the next view
-  }
-
-  // ---------- live wall ----------
-  // The page draws empty boxes and says where they are; the app lays the live pictures (and the spotlighted window) on top of them.
-  var LV = { spot: 0, tiles: {}, hung: [], small: null, sent: '', frame: 0, focus: 0 };
-
-  function liveName(c) { var a = c.userId ? byId(c.userId) : null; return a ? label(a) : 'Unknown client ' + c.pid; }
-  function liveStatus(c) {
-    if (LV.hung.indexOf(c.pid) >= 0) return ['warn', 'Not responding'];
-    if (c.state === 'disconnected') return ['warn', 'Disconnected'];
-    if (c.window === 'visible') return ['ingame', 'Running'];
-    return ['', c.window === 'none' ? 'Starting' : cap1(c.window)];
-  }
-
-  function spotlight(pid) {
-    LV.spot = pid;
-    LV.focus++; // also for the tile already in the spotlight: its window gets the keyboard back
-    $('#app').scrollTop = 0;
-    renderLive();
-    sendLayout(); // not on the next frame: the page may be covered by the game, and frames pause then
-  }
-
-  function liveTile(pid) {
-    var t = { c: null };
-    t.ph = h('span', { class: 'live-ph' });
-    t.btn = h('button', { type: 'button', class: 'live-tile', on: { click: function () { spotlight(pid); } } }, t.ph);
-    t.name = h('span', { class: 'nm' }); t.status = h('span'); t.use = h('span', { class: 'run-sub mono' });
-    t.show = h('button', { type: 'button', class: 'btn btn-sm', on: { click: function () { doWindow([t.c.userId], 'restore'); } } }, 'Show window');
-    t.el = h('li', { class: 'live-item' }, t.btn, h('div', { class: 'live-meta' }, t.name, t.status, t.use, t.show));
-    return t;
-  }
-
-  // Tiles are kept by pid and updated in place, so the 2 second updates keep focus and hover.
-  function renderLive() {
-    if (S.view !== 'live') return;
-    var cs = CL.clients, grid = $('#live-grid'), alive = {};
-    if (LV.spot && !cs.some(function (c) { return c.pid === LV.spot; })) { LV.spot = 0; toast('The spotlighted client closed.'); }
-
-    cs.forEach(function (c, i) {
-      var t = LV.tiles[c.pid] || (LV.tiles[c.pid] = liveTile(c.pid)), st = liveStatus(c), name = liveName(c), spot = c.pid === LV.spot;
-      t.c = c; alive[c.pid] = true;
-      if (grid.children[i] !== t.el) grid.insertBefore(t.el, grid.children[i] || null);
-      t.name.textContent = name; t.name.title = name;
-      t.status.className = 'pres ' + st[0]; clear(t.status); append(t.status, [h('i'), st[1]]);
-      t.use.textContent = Math.round(c.cpu) + '% · ' + memText(c.mem);
-      t.show.hidden = !c.userId || (c.window !== 'hidden' && c.window !== 'minimized');
-      t.ph.textContent = spot ? 'In spotlight' : c.window === 'visible' ? '' : st[1];
-      if (spot) t.btn.setAttribute('aria-current', 'true'); else t.btn.removeAttribute('aria-current');
-      t.btn.setAttribute('aria-label', 'Spotlight ' + name + ', ' + st[1]);
-    });
-    Object.keys(LV.tiles).forEach(function (pid) { if (!alive[pid]) { LV.tiles[pid].el.remove(); delete LV.tiles[pid]; } });
-
-    var sub = $('#live-sub'), small = !!(LV.spot && LV.small);
-    sub.textContent = small ? "Roblox can't be smaller than " + LV.small.w + ' x ' + LV.small.h + ', so it covers part of this window.'
-      : plural(cs.length, 'client', 'clients') + (cs.length ? ' · click a tile to play it' : '');
-    sub.classList.toggle('warn', small);
-    $('#live-empty').hidden = cs.length > 0;
-    $('#live-stage').hidden = !cs.length;
-    $('#live-slot').hidden = !LV.spot;
-    $('#live-back').hidden = !LV.spot;
-    document.body.classList.toggle('spotting', !!LV.spot);
-    scheduleLayout();
-  }
-
-  // Physical pixels relative to the WebView.
-  function box(left, top, right, bottom) {
-    var k = window.devicePixelRatio || 1, x = Math.round(left * k), y = Math.round(top * k);
-    return { x: x, y: y, w: Math.max(0, Math.round(right * k) - x), h: Math.max(0, Math.round(bottom * k) - y) };
-  }
-  function boxOf(el) { var r = el.getBoundingClientRect(); return box(r.left, r.top, r.right, r.bottom); }
-
-  function liveLayout() {
-    var l = { suspended: false, clip: box(0, 0, 0, 0), tiles: [], spot: null };
-    if (S.view !== 'live') return l;
-    var app = $('#app'), ar = app.getBoundingClientRect(); // the scroller: feeds must not cover its scrollbar or the title bar
-    var area = { left: 0, top: ar.top, right: ar.left + app.clientWidth, bottom: window.innerHeight };
-    if (LV.spot) { // the small tiles scroll inside their own column
-      var g = $('#live-grid').getBoundingClientRect();
-      area = { left: Math.max(area.left, g.left), top: Math.max(area.top, g.top), right: Math.min(area.right, g.right), bottom: Math.min(area.bottom, g.bottom) };
-      l.spot = boxOf($('#live-slot-area')); l.spot.pid = LV.spot; l.spot.focus = LV.focus;
-    }
-    l.suspended = !overlay.hidden || !ndOverlay.hidden;
-    l.clip = box(area.left, area.top, area.right, area.bottom);
-    CL.clients.forEach(function (c) {
-      var t = LV.tiles[c.pid];
-      if (!t || c.pid === LV.spot || l.tiles.length >= 64) return;
-      var b = boxOf(t.ph); b.pid = c.pid; l.tiles.push(b);
-    });
-    return l;
-  }
-
-  function sendLayout() {
-    cancelAnimationFrame(LV.frame); LV.frame = 0;
-    if (S.view !== 'live' && !LV.sent) return; // never shown, or already told the app it is gone
-    var l = liveLayout(), json = JSON.stringify(l);
-    if (json === LV.sent) return;
-    LV.sent = S.view === 'live' ? json : '';
-    call('liveLayout', l).catch(function () { LV.sent = ' '; });
-  }
-  function scheduleLayout() { if (!LV.frame) LV.frame = requestAnimationFrame(sendLayout); }
-
-  function wireLive() {
-    $('#live-back').addEventListener('click', function () { LV.spot = 0; renderLive(); sendLayout(); });
-    document.addEventListener('scroll', scheduleLayout, true); // capture: .app and the tile column scroll, not the document
-    window.addEventListener('resize', scheduleLayout);
-    var sizes = new ResizeObserver(scheduleLayout); // sidebar toggle, window size
-    sizes.observe($('#view-live')); sizes.observe($('#live-grid'));
-    var modals = new MutationObserver(sendLayout); // every dialog, present and future, shows one of these two
-    [overlay, $('#dlg-overlay')].forEach(function (el) { modals.observe(el, { attributes: true, attributeFilter: ['hidden'] }); });
   }
 
   // ---------- dialogs ----------
@@ -1076,7 +862,7 @@
     if (name === 'accounts') {
       S.accounts = d.accounts; S.hide = d.hide;
       Object.keys(S.selected).forEach(function (id) { if (!byId(Number(id))) delete S.selected[id]; });
-      renderAccounts(); renderLaunch(); renderBackupScope(); renderNav(); renderLive();
+      renderAccounts(); renderLaunch(); renderBackupScope(); renderNav();
       if (S.profiles.length) loadProfiles(); // group sizes and removed accounts change the counts
     } else if (name === 'clients') { CL = d; paintClients(); }
     else if (name === 'needsLogin') toast(nameOf(d.userId) + ' needs a new login.', true, { label: 'Log in again', run: startBrowserLogin });
@@ -1086,11 +872,6 @@
     else if (name === 'importProgress' && imp) { imp.done = d.done; renderImportProgress(currentAddBody()); }
     else if (name === 'importItem' && imp) { imp.results.push(d); imp.done = d.line; renderImportProgress(currentAddBody()); }
     else if (name === 'winState') winIcons(d.maximized);
-    else if (name === 'liveState') { LV.hung = d.hung; LV.small = d.small; renderLive(); }
-    else if (name === 'liveSpot') {
-      if (d.pid && !d.message) spotlight(d.pid); // the user brought that window up outside the page
-      else { LV.spot = d.pid; if (d.message) toast(d.message, true); LV.sent = ' '; renderLive(); }
-    }
     else if (name === 'dialog') { call('dialogShown', { id: d.id }).catch(function () {}); nd.queue.push(d); ndShow(); }
     else if (name === 'dialogClose') { nd.queue = nd.queue.filter(function (q) { return q.id !== d.id; }); if (nd.cur && nd.cur.id === d.id) ndFinish(); }
     else if (name === 'missingAssets') { if (dialogOpen()) missQueue.push(d); else openMissing(d); }
@@ -1285,11 +1066,6 @@
   }
 
   // ---------- launch planner, profiles, custom fields ----------
-  function dur(s) {
-    if (s < 60) return (Math.round(s * 10) / 10) + ' s';
-    var t = Math.round(s), m = Math.floor(t / 60), r = t % 60;
-    return m + ' min' + (r ? ' ' + r + ' s' : '');
-  }
   function nameOf(id) { var a = byId(id); return a ? label(a) : 'Account ' + id; }
   function defaultDelay() { return Math.max(0.5, Number((S.settings || {}).launchDelay) || 8); }
   // the same limits the app enforces (LaunchPlanner); the app checks again
@@ -2267,11 +2043,10 @@
     openDialog(body);
   }
 
-  function winIcons(max) { $('#win-max-path').setAttribute('d', max ? 'M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2zM4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2' : 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z'); $('#win-max').setAttribute('aria-label', max ? 'Restore' : 'Maximize'); }
 
   // ---------- wiring ----------
   function wire() {
-    $$('.navbtn').forEach(function (b) {
+    $$('.navbtn[data-nav]').forEach(function (b) {
       b.addEventListener('click', function () { showView(b.dataset.nav); });
     });
 
@@ -2289,9 +2064,8 @@
       S.roving = Number(b.dataset.id);
       $$('#groups .rowbtn').forEach(function (x) { x.tabIndex = x === b ? 0 : -1; });
     });
-    var t = $('#toast');
-    t.addEventListener('mouseenter', pauseToast); t.addEventListener('focusin', pauseToast);
-    t.addEventListener('mouseleave', resumeToast); t.addEventListener('focusout', function () { setTimeout(resumeToast); });
+    wireFrame();
+    $('#nav-dash').addEventListener('click', function () { call('openDashboard').catch(fail); });
     $('#d-tags').addEventListener('change', function () {
       var a = selAccounts(), tags = splitTags($('#d-tags').value);
       if (a.length !== 1) return;
@@ -2330,7 +2104,6 @@
     $('#btn-outfits').addEventListener('click', function () { var a = selAccounts(); if (a.length === 1) openOutfits(a[0]); });
 
     // window buttons (the title bar itself is a drag region in the CSS)
-    $('#win-min').addEventListener('click', function () { call('winMinimize').catch(fail); });
 
     // sidebar show/hide, remembered in the WebView's own storage
     function setSide(off) {
@@ -2341,8 +2114,6 @@
     var sideOff = false; try { sideOff = localStorage.getItem('sideOff') === '1'; } catch (e) { }
     setSide(sideOff);
     $('#side-toggle').addEventListener('click', function () { setSide(!$('#app').classList.contains('side-off')); });
-    $('#win-max').addEventListener('click', function () { call('winToggleMax').then(function (r) { winIcons(r.maximized); }).catch(fail); });
-    $('#win-close').addEventListener('click', function () { call('winClose').catch(fail); });
 
     // servers and games
     var enter = function (sel, fn) { $(sel).addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); fn(); } }); };
@@ -2620,7 +2391,6 @@
 
   // ---------- start ----------
   wire();
-  wireLive();
   showView('accounts');
 
   if (!wv) { toast('Open this page inside Roblox Account Manager.', true); return; }

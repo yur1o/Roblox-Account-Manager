@@ -836,7 +836,7 @@ namespace RBX_Alt_Manager
         {
             StatusTimer.Tick += (s, ev) => { StatusTimer.Stop(); StatusLabel.Text = string.Empty; StatusChanged?.Invoke(string.Empty); };
 
-            FormClosed += (s, ev) => { MultiRoblox.Shutdown(); ServerHistory.Flush(); Webhook.Stop(); Shell?.Quit(); };
+            FormClosed += (s, ev) => { MultiRoblox.Shutdown(); ServerHistory.Flush(); Webhook.Stop(); Dashboard?.Quit(); Shell?.Quit(); };
 
             SessionCheckTimer.Tick += (s, ev) =>
             {

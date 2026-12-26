@@ -29,7 +29,7 @@ This version keeps the original app's features and data files, and adds a new in
 **Running clients**
 - Each running Roblox client is matched to its account, with CPU and RAM use
 - Hide, show, minimize or restore client windows
-- Live page: a wall of live client views. Click one to play it inside the app window; the others stay hidden behind it
+- Game Dashboard: every running game in its own window. Click one to play it there, rejoin or close it, and see problems first
 - Optional crash relaunch and auto-rejoin after a lost connection, with limits per hour (off by default, needs Multi-Roblox)
 
 **Servers**

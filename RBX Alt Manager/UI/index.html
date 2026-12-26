@@ -51,7 +51,7 @@
 
   <nav class="side" id="side" aria-label="Main">
     <button class="navbtn active" data-nav="accounts" aria-current="page"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/></svg>Accounts<span class="count" id="nav-count"></span></button>
-    <button class="navbtn" data-nav="live"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15.033 9.44a.647.647 0 0 1 0 1.12l-4.065 2.352a.645.645 0 0 1-.968-.56V7.648a.645.645 0 0 1 .967-.56z"/><path d="M12 17v4"/><path d="M8 21h8"/><rect x="2" y="3" width="20" height="14" rx="2"/></svg>Live</button>
+    <button type="button" class="navbtn" id="nav-dash" title="Open the Game Dashboard"><svg aria-hidden="true" viewBox="0 0 24 24"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>Dashboard<span class="count warn" id="dash-count" hidden></span></button>
     <button class="navbtn" data-nav="games"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 11h4M8 9v4M15 12h.01M18 10h.01"/><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59l-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258q-.01-.075-.017-.151A4 4 0 0 0 17.32 5"/></svg>Servers &amp; Games</button>
     <button class="navbtn" data-nav="activity"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>Activity</button>
     <button class="navbtn" data-nav="backups"><svg aria-hidden="true" viewBox="0 0 24 24"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg>Backups</button>
@@ -115,22 +115,6 @@
 
     <div class="statusbar">
       <span id="status-left" role="status"></span>    </div>
-  </main>
-
-  <!-- ===== Live ===== -->
-  <main class="main" id="view-live" data-view="live" aria-label="Live" hidden>
-    <div class="head">
-      <div class="title">
-        <h1>Live</h1>
-        <p class="sub" id="live-sub" role="status"></p>
-      </div>
-      <button class="btn" id="live-back" hidden>Back to wall</button>
-    </div>
-    <div class="empty" id="live-empty" hidden><h2>No Roblox clients running</h2><p>Launch an account and its window shows up here live</p></div>
-    <div id="live-stage">
-      <div id="live-slot" hidden><div id="live-slot-area"></div></div>
-      <ul id="live-grid"></ul>
-    </div>
   </main>
 
   <!-- ===== Servers & Games ===== -->
@@ -390,6 +374,7 @@
 <div id="overlay" class="overlay" hidden></div>
 <div id="dlg-overlay" class="overlay dlg-overlay" hidden></div>
 <div id="toast" role="status" hidden></div>
+<script src="common.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

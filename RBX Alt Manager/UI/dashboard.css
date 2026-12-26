@@ -1,0 +1,78 @@
+/* Game Dashboard. Loads after app.css and uses its tokens. No inline styles (CSP); the script sizes the tiles through the CSSOM. */
+
+.dash { height: calc(100vh - var(--tb)); display: flex; flex-direction: column; }
+.dhd { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 12px 16px 0; }
+.dhd-title { flex: 1 1 0; min-width: 0; }
+.dhd h1 { font-size: 20px; line-height: 24px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dhd .sub { margin-top: 0; font-size: 13px; }
+.dhd-status { display: flex; align-items: center; gap: 12px; font-size: 13px; white-space: nowrap; overflow: hidden; }
+.dhd-status .warn { overflow: hidden; text-overflow: ellipsis; }
+.dhd-group { display: flex; gap: 8px; }
+.dhd-group + .dhd-group { margin-left: 12px; } /* moving between games and acting on this one are different things */
+html[data-theme="light"] .tb-dot.on { background: var(--accent-ink); }
+.dhd .btn { white-space: nowrap; }
+.dash > .empty { margin: auto; width: min(480px, calc(100% - 32px)); }
+
+.stage { flex: 1; min-height: 0; display: flex; gap: 12px; padding: 16px; }
+#wrap { flex: 1; min-width: 0; min-height: 0; overflow: hidden auto; }
+#games { list-style: none; margin: 0; padding: 2px; min-height: 100%; display: grid; gap: 16px; justify-content: center; align-content: safe center; }
+
+/* a tile: the picture is the Play button; the app draws the live picture over .tile-ph, so nothing can be laid on top of it */
+.tile { container-type: inline-size; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.tile-view { position: relative; flex: 0 0 auto; }
+.tile-view .keep { position: absolute; left: 0; right: 0; bottom: 12%; width: max-content; margin: 0 auto; }
+.tile-pic { display: block; position: relative; width: 100%; flex: 0 0 auto; padding: 0; border: 2px solid var(--line); border-radius: var(--r-s); background: var(--panel); }
+.tile-pic:hover:not(:disabled) { border-color: var(--line-input); }
+.tile-pic:disabled { cursor: default; color: inherit; }
+.tile.problem .tile-pic, .tile.problem .tile-pic:hover { border-color: var(--warn); }
+.tile-ph { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 0 8px; overflow: hidden; color: var(--dim); font-size: 13px; text-align: center; }
+.tile-ph b { color: var(--warn); }
+.tile-meta { display: flex; align-items: center; gap: 8px; min-height: 44px; min-width: 0; }
+.tile-text { flex: 1; min-width: 0; }
+.tile .nm { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile-sub { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; font-size: 12px; color: var(--muted); }
+.tile-sub .pres { flex: 0 0 auto; gap: 4px; font-size: 12px; }
+.tile-sub .use { overflow: hidden; text-overflow: ellipsis; }
+.tile-acts { display: flex; gap: 4px; flex: 0 0 auto; }
+
+/* Rejoin and Close show on hover and keyboard focus, and always on a tile with a problem */
+.tile .act:not(.keep) { opacity: 0; }
+.tile:hover .act, .tile:focus-within .act, .tile.problem .act, .tile .act.ask { opacity: 1; }
+.tile .act { transition: opacity 140ms ease, background-color 120ms var(--ease), transform 120ms var(--ease); }
+.act.ask { border-color: var(--warn-line); color: var(--warn); }
+/* words where there is room, icons on a narrow tile; a question is always words */
+@container (min-width: 340px) { .tile .act:not(.ask) svg { display: none; } }
+.tile .keep svg { display: none; }
+@container (max-width: 339px) {
+  .tile:not(.crashed) .act:not(.ask, .keep) { width: 32px; padding: 0; }
+  .tile:not(.crashed) .act:not(.ask, .keep) span { display: none; }
+  .tile.crashed .act svg { display: none; }
+}
+
+/* ---------- playing one game: it fills the slot, the others are a list beside it ---------- */
+/* no space between the header and the slot: the cover over the game's own caption reads as that space */
+body.playing .stage { padding: 0 16px 16px; }
+#slot { flex: 1; min-width: 0; min-height: 0; }
+body.playing #wrap { flex: 0 0 280px; }
+body.playing #games { display: flex; flex-direction: column; justify-content: flex-start; gap: 8px; min-height: 0; padding-top: 2px; }
+body.playing .tile { container-type: normal; flex: 0 0 auto; flex-direction: row; align-items: center; border-radius: var(--r-m); cursor: pointer; }
+body.playing .tile-pic { width: 116px; height: 67px; }
+body.playing .tile-meta { flex: 1; min-height: 0; }
+body.playing .tile-sub .use { display: none; }
+body.playing .tile:not(.crashed) .tile-acts, body.playing .tile-view .keep { display: none; }
+body.playing .tile.current .tile-view { display: none; }
+body.playing .tile.crashed .tile-meta { flex-direction: column; align-items: flex-start; gap: 0; }
+body.playing .tile.crashed .act { width: 32px; min-height: 28px; padding: 0; }
+body.playing .tile.crashed .act span { display: none; }
+body.playing .tile.crashed .act svg { display: block; }
+body.playing .tile.crashed .tile-ph { font-size: 11px; }
+body.playing .tile.crashed .tile-ph span { display: none; }
+body.playing .tile.current { min-height: 40px; padding: 0 8px; background: var(--row-sel); cursor: default; }
+body.playing .tile.current .tile-pic { display: none; }
+body.playing .tile.current .tile-text { display: flex; align-items: center; gap: 8px; }
+body.playing .tile.current .nm { flex: 1; min-width: 0; }
+
+/* a picture or the game would cover a toast at the bottom */
+#toast { top: 4px; bottom: auto; z-index: 41; max-width: calc(100vw - 480px); padding: 4px 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+@media (prefers-reduced-motion: reduce) { .tile .act { transition: none; } }

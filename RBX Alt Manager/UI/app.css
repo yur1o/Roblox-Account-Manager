@@ -144,6 +144,7 @@ body.locked .app, body.locked .tb-side, body.locked #win-max { display: none; }
 .navbtn.active { background: var(--nav-on); color: var(--text); font-weight: 600; }
 .navbtn.active svg { color: var(--text); }
 .navbtn .count { margin-left: auto; font: 400 12px var(--f-mono); color: var(--dim); }
+.navbtn .count.warn { color: var(--warn); font-weight: 600; }
 
 .sidefoot { margin-top: auto; display: flex; flex-direction: column; gap: 4px; padding-top: 12px; border-top: 1px solid var(--line-soft); font-size: 12px; color: var(--dim); }
 .sidefoot > * { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 8px; min-height: 32px; padding: 4px 12px; }
@@ -608,27 +609,6 @@ dl.keys dd { margin: 0; font-size: 14px; }
 @container (max-width: 560px) { .chip { padding: 0 8px; } }
 .t .c-sel { text-overflow: clip; }
 
-/* ---------- live wall: empty boxes; the app draws the live pictures over .live-ph and moves the spotlighted window over #live-slot-area ---------- */
-#live-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; align-content: start; }
-.live-item { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.live-tile { display: block; position: relative; width: 100%; aspect-ratio: 16 / 9; flex: 0 0 auto; padding: 0; border: 2px solid var(--line); border-radius: var(--r-s); background: var(--panel); }
-.live-tile:hover { border-color: var(--line-strong); }
-.live-tile[aria-current="true"] { border-color: var(--text); }
-.live-ph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--dim); font-size: 13px; }
-.live-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
-.live-meta .nm { flex: 1 1 100%; min-width: 0; }
-body.spotting .app { overflow: hidden; scrollbar-gutter: auto; flex-wrap: nowrap; align-content: stretch; }
-body.spotting #view-live { flex: 1 1 0; align-self: stretch; min-height: 0; padding: 16px; gap: 12px; }
-body.spotting #view-live h1 { font-size: 20px; }
-body.spotting #live-stage { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 220px; grid-template-rows: minmax(0, 1fr); gap: 12px; }
-body.spotting #live-grid { grid-template-columns: minmax(0, 1fr); overflow-y: auto; padding: 2px; }
-#live-slot { padding: 1px; border: 1px solid var(--line); min-width: 0; min-height: 0; }
-#live-slot-area { width: 100%; height: 100%; }
-#live-sub.warn { color: var(--warn); }
-/* a feed or the spotlight window would cover the toast at the bottom */
-body.live-view #toast { top: 4px; bottom: auto; z-index: 41; max-width: calc(100vw - 480px); padding: 4px 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 1100px) { body.spotting .app { flex-direction: column; } }
-
 /* ---------- wide window: three columns, the launch panel stays in view ---------- */
 @media (min-width: 1101px) {
   .app { flex-wrap: nowrap; }
@@ -664,7 +644,7 @@ body:has(#view-accounts:not([hidden]) #bulk:not([hidden])) #toast { top: calc(va
 html[data-theme="light"] .tb-dot.on, html[data-theme="light"] .pres.ingame i, html[data-theme="light"] .rrow i.launched, html[data-theme="light"] .runpanel .bar div:not(.bad), html[data-theme="light"] .ev i.d-accent { background: var(--accent-ink); }
 html[data-theme="light"] .rrow i.launching { border-color: var(--accent-ink); }
 
-/* ---------- press feedback and entrances (never the table rows or the live tiles) ---------- */
+/* ---------- press feedback and entrances (never the table rows) ---------- */
 .btn, .chip, .icon-btn, .optcard, .recent button, .recent-row button, .seg button { transition: transform 120ms var(--ease), background-color 120ms var(--ease); }
 :is(.btn, .chip, .icon-btn, .optcard, .recent button, .recent-row button, .seg button):active:not(:disabled) { transform: scale(.97); }
 .btn:not(.btn-primary, .btn-go):hover:not(:disabled), .icon-btn:hover, .chip:not([aria-pressed="true"], .on):hover, .recent button:hover, .recent-row button:hover { background: var(--nav-on); }

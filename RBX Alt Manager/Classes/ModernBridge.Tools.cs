@@ -37,17 +37,6 @@ namespace RBX_Alt_Manager.Classes
             return V;
         }
 
-        private static int Int(JObject A, string Key, int Min, int Max)
-        {
-            if (A[Key]?.Type != JTokenType.Integer) throw new BridgeException("Invalid value.");
-
-            long V = (long)A[Key];
-
-            if (V < Min || V > Max) throw new BridgeException("Invalid value.");
-
-            return (int)V;
-        }
-
         // A cursor handed out by Roblox: opaque, but short and plain text.
         private static string Cursor(JObject A)
         {
@@ -109,12 +98,8 @@ namespace RBX_Alt_Manager.Classes
         {
             switch (Cmd)
             {
-                // -- window --
-                case "winMinimize": Shell.Minimize(); return new { };
-                case "winToggleMax": Shell.ToggleMaximize(); return new { maximized = Shell.Maximized };
+                // -- window (the other buttons are in PageBridge) --
                 case "winExpand": Shell.Expand(); return new { maximized = Shell.Maximized };
-                case "winState": return new { maximized = Shell.Maximized };
-                case "winClose": Shell.BeginInvoke((Action)Shell.Close); return new { }; // same path as the old close button: FormClosing hands over to AccountManager
 
                 case "copyText":
                     Clipboard.SetText(Str(A, "text", 20000, true));

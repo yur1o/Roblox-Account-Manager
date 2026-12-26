@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-accent="lime">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://*.rbxcdn.com; connect-src 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Game Dashboard</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="dashboard.css">
+</head>
+<body>
+<!-- Icons: Lucide, ISC licence -->
+<header class="titlebar" id="titlebar">
+  <div class="tb-left">
+    <div class="tb-title"><span class="tb-dot" aria-hidden="true"></span>Game Dashboard</div>
+  </div>
+  <div class="tb-ctl">
+    <button class="wc" id="win-min" aria-label="Minimize"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+    <button class="wc" id="win-max" aria-label="Maximize"><svg aria-hidden="true" viewBox="0 0 24 24"><path id="win-max-path" d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/></svg></button>
+    <button class="wc wc-close" id="win-close" aria-label="Close"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+  </div>
+</header>
+<main class="dash" id="dash" aria-label="Game Dashboard">
+  <header class="dhd" id="hd-all">
+    <div class="dhd-title">
+      <h1>All games</h1>
+      <p class="sub" id="all-sub" role="status"></p>
+    </div>
+  </header>
+  <header class="dhd" id="hd-play" hidden>
+    <button type="button" class="btn" id="all-back"><svg aria-hidden="true" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>All games</button>
+    <span class="av" id="play-av" aria-hidden="true"></span>
+    <div class="dhd-title">
+      <h1 id="play-name"></h1>
+      <p class="dhd-status" role="status"><span class="pres" id="play-status"></span><span class="warn" id="play-note"></span></p>
+    </div>
+    <div class="dhd-group" role="group" aria-label="Other games">
+      <button type="button" class="btn" id="play-prev"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>Previous</button>
+      <button type="button" class="btn" id="play-next">Next<svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
+    </div>
+    <div class="dhd-group" id="play-acts" role="group" aria-label="This game"></div>
+  </header>
+  <div class="empty" id="none" hidden><h2>No games running</h2><p>Launch an account in the main window to see it here</p></div>
+  <div class="stage" id="stage" hidden>
+    <div id="slot" hidden></div>
+    <div id="wrap"><ul id="games" aria-label="Games"></ul></div>
+  </div>
+</main>
+<div id="toast" role="status" hidden></div>
+<script src="common.js"></script>
+<script src="dashboard.js"></script>
+</body>
+</html>

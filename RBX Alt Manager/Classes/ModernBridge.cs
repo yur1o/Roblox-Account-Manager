@@ -16,16 +16,8 @@ namespace RBX_Alt_Manager.Classes
 {
     // The only door between the HTML page and the app. The page sends {id, cmd, args}; every command is on a fixed list and every argument is
     // type- and range-checked here. The page only ever receives DTOs built below: never the cookie, password, tracker id or the internal Fields (saved place, window position). The user's own custom fields are sent: they are shown in the UI.
-    public partial class ModernBridge : IDisposable
+    public partial class ModernBridge : PageBridge
     {
-        private class BridgeException : Exception { public BridgeException(string Message) : base(Message) { } }
-
-        private const int MaxMessage = 1500000;
-        private const int MaxIds = 1000;
-
-        private static readonly string[] Themes = { "dark", "light" };
-        private static readonly string[] Accents = { "lime", "periwinkle", "orange", "cyan" };
-
         // Plain on/off options: page key -> INI section and key. These need nothing beyond writing the value, exactly like the classic window.
         private static readonly Dictionary<string, (string Section, string Name)> BoolSettings = new Dictionary<string, (string, string)>
         {
@@ -73,33 +65,17 @@ namespace RBX_Alt_Manager.Classes
 
         private static readonly Regex ActivityLine = new Regex(@"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)  (\S+)  (-|\S+ \(\d+\))(?:  (.*))?$", RegexOptions.Compiled);
 
-        private readonly CoreWebView2 Core;
         private readonly ModernShell Shell;
         private readonly System.Windows.Forms.Timer Debounce = new System.Windows.Forms.Timer { Interval = 100 };
-        private readonly LiveWall Wall;
         private CancellationTokenSource ImportCts;
         private bool BrowserLoginOpen;
         private string RestorePath;
-        private bool Disposed;
 
-        public bool PageSeen { get; private set; } // set by the first message from the page, cleared if the page process dies
-
-        private static AccountManager AM => AccountManager.Instance;
-
-        public ModernBridge(CoreWebView2 Core, ModernShell Shell)
+        public ModernBridge(CoreWebView2 Core, ModernShell Shell) : base(Core, Shell)
         {
-            this.Core = Core;
             this.Shell = Shell;
 
-            Core.WebMessageReceived += OnMessage;
-            Wall = new LiveWall(Shell, Push);
-            Core.ProcessFailed += (s, e) =>
-            {
-                PageSeen = false;
-
-                // only when the page itself is gone: a helper process (GPU...) restarts on its own and the page would not send its layout again
-                if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited || e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) Wall.Release();
-            };
+            Core.ProcessFailed += (s, e) => PageSeen = false;
             AccountManager.AccountsChanged += OnAccountsChanged;
             AccountManager.StatusChanged += OnStatus;
             Runner.Changed += Snapshot => Push("launchRun", Snapshot);
@@ -115,12 +91,11 @@ namespace RBX_Alt_Manager.Classes
             Webhook.Start();
         }
 
-        public void Dispose()
+        public override void Dispose()
         {
             if (Disposed) return;
 
-            Disposed = true;
-            Wall.Dispose(); // puts every parked and spotlight window back where it was
+            base.Dispose();
 
             AccountManager.AccountsChanged -= OnAccountsChanged;
             AccountManager.StatusChanged -= OnStatus;
@@ -133,80 +108,6 @@ namespace RBX_Alt_Manager.Classes
             Runner.Cancel();
         }
 
-        // ---- transport ----
-
-        public static bool IsTrustedSource(string Source) => Source != null && Source.StartsWith(ModernShell.Origin, StringComparison.Ordinal);
-
-        private async void OnMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
-        {
-            if (Disposed || !IsTrustedSource(e.Source)) return;
-
-            PageSeen = true;
-
-            JToken Id = null;
-            IReadOnlyList<object> Files = e.AdditionalObjects; // dropped files: only valid to read inside this handler, before the first await
-            string Json = e.WebMessageAsJson;
-
-            // Leave WebView2's event callback before doing any work: a command may open an in-page dialog (Dialogs.cs) and wait for the page's answer in a
-            // nested message loop, and WebView2 does not deliver the next message from inside one of its own callbacks.
-            await Task.Yield();
-
-            try
-            {
-                if (Json == null || Json.Length > MaxMessage) return;
-
-                if (!(JToken.Parse(Json) is JObject Msg)) return;
-
-                Id = Msg["id"];
-
-                if (Id == null || !(Id.Type == JTokenType.Integer || (Id.Type == JTokenType.String && Id.ToString().Length <= 40))) return;
-
-                string Cmd = Msg["cmd"]?.Type == JTokenType.String ? (string)Msg["cmd"] : null;
-                JObject Args = Msg["args"] as JObject ?? new JObject();
-
-                if (string.IsNullOrEmpty(Cmd) || Cmd.Length > 40) throw new BridgeException("Unknown command.");
-
-                object Data = await Dispatch(Cmd, Args, Files);
-
-                Reply(Id, true, Data, null);
-            }
-            catch (BridgeException x) { if (Id != null) Reply(Id, false, null, x.Message); }
-            catch (Exception x)
-            {
-                Program.Logger.Error($"Modern UI command failed: {x.GetType().Name}: {RedactingPatternLayout.Redact(x.Message)}");
-
-                if (Id != null) Reply(Id, false, null, "Something went wrong. See the log for details.");
-            }
-        }
-
-        private void Reply(JToken Id, bool Ok, object Data, string Error) =>
-            Post(JsonConvert.SerializeObject(new { id = Id, ok = Ok, data = Data, error = Error == null ? null : RedactingPatternLayout.Redact(Error) }));
-
-        // Until the accounts are unlocked the page gets nothing but window and dialog events.
-        public void Push(string Name, object Data)
-        {
-            if (AM.Gate != AccountManager.GateKind.None && Name != "winState" && Name != "dialog" && Name != "dialogClose") return;
-
-            Post(JsonConvert.SerializeObject(new { @event = Name, data = Data }));
-        }
-
-        // Background work reports through here, so hop to the UI thread (WebView2 only accepts calls from it).
-        private void Post(string Json)
-        {
-            if (Disposed) return;
-
-            if (Shell.InvokeRequired)
-            {
-                try { Shell.BeginInvoke((Action)(() => Post(Json))); }
-                catch (InvalidOperationException) { } // closing
-
-                return;
-            }
-
-            try { Core.PostWebMessageAsJson(Json); }
-            catch (Exception x) { Program.Logger.Warn($"Modern UI post failed: {x.Message}"); }
-        }
-
         private void OnAccountsChanged() { if (!Disposed) { Debounce.Stop(); Debounce.Start(); } }
 
         private void OnStatus(string Text) => Push("status", new { text = Text });
@@ -215,80 +116,12 @@ namespace RBX_Alt_Manager.Classes
 
         private void PushAccounts() => Push("accounts", new { accounts = Dtos(), hide = AM.HideUsernamesOn });
 
-        // ---- argument checks ----
-
-        private static string Str(JObject A, string Key, int Max, bool Required = false)
-        {
-            JToken T = A[Key];
-
-            if (T == null || T.Type == JTokenType.Null) { if (Required) throw new BridgeException("Missing value."); return null; }
-            if (T.Type != JTokenType.String) throw new BridgeException("Invalid value.");
-
-            string S = (string)T;
-
-            if (S.Length > Max) throw new BridgeException("That value is too long.");
-            if (Required && S.Length == 0) throw new BridgeException("Missing value.");
-
-            return S;
-        }
-
-        private static bool Bool(JObject A, string Key)
-        {
-            if (A[Key]?.Type != JTokenType.Boolean) throw new BridgeException("Invalid value.");
-
-            return (bool)A[Key];
-        }
-
-        private static List<long> IdList(JObject A, string Key = "userIds")
-        {
-            if (!(A[Key] is JArray Arr) || Arr.Count > MaxIds) throw new BridgeException("Invalid account list.");
-
-            List<long> Ids = new List<long>();
-
-            foreach (JToken T in Arr)
-            {
-                if (T.Type != JTokenType.Integer) throw new BridgeException("Invalid account list.");
-
-                long V = (long)T;
-
-                if (V <= 0) throw new BridgeException("Invalid account list.");
-
-                Ids.Add(V);
-            }
-
-            return Ids;
-        }
-
-        // Accounts for the ids, in list order; ids that no longer exist are ignored.
-        private static List<Account> Accounts(JObject A, string Key = "userIds")
-        {
-            HashSet<long> Ids = new HashSet<long>(IdList(A, Key));
-
-            return AccountManager.AccountsList.Where(a => a != null && Ids.Contains(a.UserID)).ToList();
-        }
-
-        private static Account One(JObject A)
-        {
-            if (A["userId"]?.Type != JTokenType.Integer) throw new BridgeException("Invalid account.");
-
-            long Id = (long)A["userId"];
-
-            return AccountManager.AccountsList.FirstOrDefault(a => a != null && a.UserID == Id) ?? throw new BridgeException("That account no longer exists.");
-        }
-
-        private static List<Account> NonEmpty(List<Account> L)
-        {
-            if (L.Count == 0) throw new BridgeException("Select at least one account first.");
-
-            return L;
-        }
-
         // ---- commands ----
 
         // Everything the page may ask behind a gate: the unlock itself (setEncryption too, at first-run setup only), the window buttons and the dialog replies.
         private static readonly string[] LockedOk = { "lockState", "unlock", "winMinimize", "winToggleMax", "winState", "winClose", "dialogShown", "dialogAnswer" };
 
-        private async Task<object> Dispatch(string Cmd, JObject A, IReadOnlyList<object> Files)
+        protected override async Task<object> Dispatch(string Cmd, JObject A, IReadOnlyList<object> Files)
         {
             if (AM.Gate != AccountManager.GateKind.None && !LockedOk.Contains(Cmd) && !(Cmd == "setEncryption" && AM.Gate == AccountManager.GateKind.Setup)) throw new BridgeException(AM.Gate == AccountManager.GateKind.Setup ? "Choose how to protect your accounts first." : "Unlock your accounts first.");
 
@@ -483,7 +316,9 @@ namespace RBX_Alt_Manager.Classes
                     return new { cancelled = false, ok = Bought.Ok, message = Bought.Message ?? "Could not start the purchase. Try again." };
                 }
 
-                default: return await DispatchTools(Cmd, A);
+                case "openDashboard": await AM.OpenDashboard(); return new { };
+
+                default: return WindowButton(Cmd) ?? await DispatchTools(Cmd, A);
             }
         }
 
@@ -564,7 +399,6 @@ namespace RBX_Alt_Manager.Classes
             return D;
         }
 
-        private static string Pick(string Value, string[] Allowed) => Allowed.Contains(Value) ? Value : Allowed[0];
 
         // Only these keys can be changed from the page. The risky ones go through the same confirmations as the classic window.
         private object SetSetting(string Key, JToken Value)
@@ -607,8 +441,8 @@ namespace RBX_Alt_Manager.Classes
                     if (On()) PickCustomClientSettings(); else AccountManager.ClearCustomClientSettings();
                     break;
                 case "modernUI": Save("General", "ModernUI", On() ? "true" : "false"); Note = "The window changes after you restart the app."; break;
-                case "theme": Save("General", "ModernTheme", Text(Themes)); break;
-                case "accent": Save("General", "ModernAccent", Text(Accents)); break;
+                case "theme": Save("General", "ModernTheme", Text(Themes)); AM.Dashboard?.LookChanged(); break;
+                case "accent": Save("General", "ModernAccent", Text(Accents)); AM.Dashboard?.LookChanged(); break;
                 case "customColumn": Save("General", "ModernCustomColumn", Line(30).Trim()); break;
                 case "sortPriority": Save("General", "ModernSortPriority", On() ? "true" : "false"); break;
                 default:

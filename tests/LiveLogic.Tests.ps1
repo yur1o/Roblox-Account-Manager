@@ -1,4 +1,4 @@
-# Assert-based test of the pure maths of the live wall. Run: powershell -ExecutionPolicy Bypass -File src\tests\LiveLogic.Tests.ps1
+# Assert-based test of the pure maths of the Game Dashboard. Run: powershell -ExecutionPolicy Bypass -File src\tests\LiveLogic.Tests.ps1
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 Add-Type -Path "$PSScriptRoot\..\RBX Alt Manager\Classes\LiveLogic.cs" -ReferencedAssemblies System.Drawing
@@ -39,8 +39,6 @@ Check 'roblox min keeps bars' ($L::Fit((Size 800 599), (Rect 0 0 320 180)))     
 Check 'park centred'         ($L::Park((Rect 100 100 1360 840), 16, 39))            (Rect 236 199 1088 642)
 Check 'park smallest shell'  ($L::Park((Rect 0 0 1120 680), 16, 39))                (Rect 16 19 1088 642)
 Check 'park fallback'        ($L::Park((Rect 0 0 1120 680), 40, 90))                (Rect 152 21 816 638)
-
-Check 'off screen'           ($L::OffScreen((Size 1088 642), (Rect -1920 0 3840 1080))) (Rect 1952 0 1088 642)
 
 $screens = [System.Drawing.Rectangle[]]@((Rect 0 0 1920 1080), (Rect 1920 0 1920 1080))
 Check 'rescue not needed'    ($L::Rescue((Rect 3830 0 800 600), $screens, $work))   (Rect 3830 0 800 600)

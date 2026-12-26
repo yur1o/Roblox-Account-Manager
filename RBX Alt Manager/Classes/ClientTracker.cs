@@ -32,7 +32,7 @@ namespace RBX_Alt_Manager.Classes
             public DateTime StartUtc;
             public long UserId;                        // 0 = unknown (orphan)
             public ClientLogic.BindKind Bind;
-            public bool Manual, Closing;
+            public bool Manual, Closing, Hung;
             public double Cpu;
             public long WorkingSet;
             public long LastCpu100ns;
@@ -52,8 +52,8 @@ namespace RBX_Alt_Manager.Classes
         }
 
         public class Target { public long Place; public string Job; public bool Follow, Vip; }
-        public class Exit { public long UserId; public ClientLogic.ExitKind Kind; public DateTime AtUtc; public double Lifetime; public int Code; public string Note; }
-        public class Pending { public long UserId; public string Kind; public DateTime DueUtc; public int Code; public bool SameServer, Running, ClientGone; }
+        public class Exit { public long UserId; public ClientLogic.ExitKind Kind; public DateTime AtUtc; public double Lifetime; public int Code; public string Note; public long Place; public string Job; } // Place/Job: where the log said it was
+        public class Pending { public long UserId; public string Kind; public DateTime DueUtc; public int Code; public bool SameServer, Running, ClientGone, Manual; } // Manual: the user asked (RejoinByUser)
 
         private static readonly object Gate = new object();
         private static readonly Dictionary<string, Client> Clients = new Dictionary<string, Client>();
@@ -265,7 +265,10 @@ namespace RBX_Alt_Manager.Classes
                     if (Native.TryTimes(C.Pid, out _, out long Cpu100ns)) SampleCpu(C, Cpu100ns, Now);
                     if (Native.TryWorkingSet(C.Pid, out long Ws)) C.WorkingSet = Ws;
 
-                    C.Window = Wins.TryGetValue(C.Pid, out Native.Win W) ? Native.StateName(W) : "none";
+                    bool Has = Wins.TryGetValue(C.Pid, out Native.Win W);
+
+                    C.Window = Has ? Native.StateName(W) : "none";
+                    C.Hung = Has && Native.IsHungAppWindow(W.Handle);
                 }
 
                 TryReadLog(C);
@@ -427,7 +430,7 @@ namespace RBX_Alt_Manager.Classes
             string Reason = C.Code > 0 ? ClientLogic.Reason(C.Code).Label : "";
             string Note = Kind == ClientLogic.ExitKind.Closed ? "closed" : Kind == ClientLogic.ExitKind.Crashed ? "crashed" : "exited";
 
-            Exit E = new Exit { UserId = C.UserId, Kind = Kind, AtUtc = Now, Lifetime = (Now - C.StartUtc).TotalSeconds, Code = C.Code, Note = Reason };
+            Exit E = new Exit { UserId = C.UserId, Kind = Kind, AtUtc = Now, Lifetime = (Now - C.StartUtc).TotalSeconds, Code = C.Code, Note = Reason, Place = C.PlaceId, Job = C.JobId };
 
             if (Acc == null) return; // an unlinked client is not reported as an account event
 
@@ -521,7 +524,10 @@ namespace RBX_Alt_Manager.Classes
             }
         }
 
-        private static async Task Execute(Pending P)
+        private const string ExpiredLogin = "That account's login has expired. Log in again from the main window.";
+
+        // Returns null once the client has been started, else why not.
+        private static async Task<string> Execute(Pending P)
         {
             Target T = null;
             Account Acc = null;
@@ -533,49 +539,149 @@ namespace RBX_Alt_Manager.Classes
                 Acc = AccountManager.AccountsList.FirstOrDefault(A => A.UserID == P.UserId);
                 Live = Clients.Values.FirstOrDefault(C => C.UserId == P.UserId && !C.Closing);
 
-                bool On = Setting(P.Kind == "rejoin" ? "ClientsRejoin" : "ClientsRelaunch");
-
-                if (Acc == null) Why = "the account was removed";
-                else if (!On || Setting("ClientsPause")) Why = "automatic recovery was turned off";
-                else if (!MultiActive()) Why = "Multi-Roblox is not active";
-                else if (P.Kind == "rejoin" && (Live == null ? !P.ClientGone : Live.State != LogState.Disconnected)) Why = "the client recovered or was closed";
-                else if (P.Kind == "relaunch" && Live != null) Why = "the account is running again";
+                // the Rejoin button skips the settings, the state checks and the limits: the user decided
+                if (Acc == null) Why = P.Manual ? "That account no longer exists." : "the account was removed";
+                else if (P.Manual && !MultiActive() && Clients.Values.Any(C => C.UserId != P.UserId)) Why = "Turn on Multi-Roblox first, or your other games would close.";
+                else if (!P.Manual && (!Setting(P.Kind == "rejoin" ? "ClientsRejoin" : "ClientsRelaunch") || Setting("ClientsPause"))) Why = "automatic recovery was turned off";
+                else if (!P.Manual && !MultiActive()) Why = "Multi-Roblox is not active";
+                else if (!P.Manual && P.Kind == "rejoin" && (Live == null ? !P.ClientGone : Live.State != LogState.Disconnected)) Why = "the client recovered or was closed";
+                else if (!P.Manual && P.Kind == "relaunch" && Live != null) Why = "the account is running again";
                 else
                 {
                     Target Stored = Targets.TryGetValue(P.UserId, out Target S) ? S : null;
 
                     if (Stored == null && Live != null) Stored = TargetFor(Live);
 
-                    if (Stored == null) Why = "the place is not known";
-                    else if (P.Kind == "rejoin" && Live != null && Live.PlaceId > 0 && !Stored.Vip && !Stored.Follow)
-                        T = new Target { Place = Live.PlaceId, Job = P.SameServer ? Live.JobId ?? string.Empty : string.Empty }; // same place from the log, same server only when the reason allows it
+                    Exit Last = P.Manual && Live == null && LastExit.TryGetValue(P.UserId, out Exit E) ? E : null;
+
+                    if (P.Manual) P.SameServer = ClientLogic.Reason(Live?.Code ?? Last?.Code ?? 0).Verdict != ClientLogic.Verdict.RejoinPlace;
+
+                    // where its log said it was: the running client, or (for the button) the one that is gone
+                    long Place = Live?.PlaceId ?? Last?.Place ?? 0;
+                    string Job = Live != null ? Live.JobId : Last?.Job;
+
+                    if (Stored == null) Why = P.Manual ? "The place this account was in is not known." : "the place is not known";
+                    else if (P.Kind == "rejoin" && Place > 0 && !Stored.Vip && !Stored.Follow)
+                        T = new Target { Place = Place, Job = P.SameServer ? Job ?? string.Empty : string.Empty }; // same place from the log, same server only when the reason allows it
                     else T = Stored;
 
-                    List<DateTime> List = (P.Kind == "rejoin" ? RejoinTimes : RelaunchTimes).TryGetValue(P.UserId, out var L) ? L : null;
+                    if (T != null && !P.Manual)
+                    {
+                        Dictionary<long, List<DateTime>> Times = P.Kind == "rejoin" ? RejoinTimes : RelaunchTimes;
 
-                    if (List == null) (P.Kind == "rejoin" ? RejoinTimes : RelaunchTimes)[P.UserId] = List = new List<DateTime>();
+                        if (!Times.TryGetValue(P.UserId, out List<DateTime> List)) Times[P.UserId] = List = new List<DateTime>();
 
-                    if (T != null) { List.Add(DateTime.UtcNow); List.RemoveAll(X => (DateTime.UtcNow - X).TotalHours > 24); }
+                        List.Add(DateTime.UtcNow);
+                        List.RemoveAll(X => (DateTime.UtcNow - X).TotalHours > 24);
+                    }
+
                     if (T != null && Live != null) Live.Closing = true; // we are about to close it
                 }
 
                 if (T == null) PendingActs.Remove(P.UserId);
             }
 
-            if (T == null) { ActivityLog.Write(P.Kind, Acc, "cancelled: " + Why); return; }
+            if (T == null) { ActivityLog.Write(P.Kind, Acc, "cancelled: " + Why); return Why; }
 
             try
             {
+                // a running game is not given up for a login Roblox no longer takes
+                if (P.Manual && Live != null && !Acc.GetCSRFToken(out string Refused))
+                {
+                    lock (Gate) Live.Closing = false;
+                    ActivityLog.Write(P.Kind, Acc, "failed: login refused");
+
+                    return Refused.StartsWith("Couldn't reach") ? Refused : ExpiredLogin; // a network problem says its own thing
+                }
+
                 if (Live != null) await CloseClient(Live.Pid, Live.StartUtc);
 
                 string Result = await Acc.JoinServer(T.Place, T.Job, T.Follow, T.Vip);
 
-                if (Result == "Success" && P.Kind == "rejoin") Webhook.Count("rejoin");
+                if (Result == "Success" && P.Kind == "rejoin" && !P.Manual) Webhook.Count("rejoin");
+
+                // the crash is dealt with: no "Crashed" tile while the new client starts
+                if (Result == "Success" && P.Manual) lock (Gate) LastExit.Remove(P.UserId);
 
                 ActivityLog.Write(P.Kind, Acc, Result == "Success" ? (T.Follow ? $"user {T.Place}" : $"place {T.Place}") : "failed: " + FirstLine(Result));
+
+                if (Result == "Success") return null;
+
+                return LaunchPlanner.Classify(Result) == LaunchPlanner.Outcome.AccountProblem && !Result.Contains("already being launched") ? ExpiredLogin : LaunchPlanner.Reason(Result);
             }
-            catch (Exception x) { Program.Logger?.Error($"Auto {P.Kind} failed: {x.Message}"); ActivityLog.Write(P.Kind, Acc, "failed: " + x.Message); }
+            catch (Exception x)
+            {
+                Program.Logger?.Error($"{(P.Manual ? "Manual" : "Auto")} {P.Kind} failed: {x.Message}");
+                ActivityLog.Write(P.Kind, Acc, "failed: " + x.Message);
+
+                return "The game could not be started. See the log for details.";
+            }
             finally { lock (Gate) PendingActs.Remove(P.UserId); }
+        }
+
+        // ---------- the user's own actions (Game Dashboard) ----------
+
+        // Closes one game, linked or not. It reads as closed, never as crashed: no relaunch, no webhook. False = no such client.
+        public static bool CloseByUser(int Pid)
+        {
+            Client C;
+
+            lock (Gate)
+            {
+                C = Clients.Values.FirstOrDefault(X => X.Pid == Pid);
+
+                if (C == null) return false;
+
+                C.Closing = true;
+            }
+
+            _ = Task.Run(async () => { await CloseClient(C.Pid, C.StartUtc); Tick(); });
+
+            return true;
+        }
+
+        // Puts a hidden or minimized game window back up, without giving it the keyboard.
+        public static bool ShowByUser(int Pid)
+        {
+            if (!Handles.TryGetValue(Pid, out IntPtr H) || H == IntPtr.Zero) return false;
+
+            Native.Apply(H, "restore");
+            Kick();
+
+            return true;
+        }
+
+        // The Rejoin button. Returns null once the game has been started again, else a message for the page.
+        public static async Task<string> RejoinByUser(long UserId)
+        {
+            Pending P;
+
+            lock (Gate)
+            {
+                if (!Clients.Values.Any(C => C.UserId == UserId) && !LastExit.ContainsKey(UserId)) return "That game is not running any more.";
+                if (PendingActs.TryGetValue(UserId, out Pending Waiting) && Waiting.Running) return "That account is already rejoining.";
+
+                PendingActs[UserId] = P = new Pending { UserId = UserId, Kind = "rejoin", DueUtc = DateTime.UtcNow, Running = true, Manual = true }; // replaces a waiting automatic one
+            }
+
+            Kick();
+            _ = Task.Run(Tick); // the page shows "Rejoining" at once
+
+            string Why = await Task.Run(() => Execute(P));
+
+            _ = Task.Run(Tick);
+
+            return Why;
+        }
+
+        // Forgets the last exit of an account (the Dismiss button on a crashed tile). False = there was none.
+        public static bool DismissExit(long UserId)
+        {
+            lock (Gate) if (!LastExit.Remove(UserId)) return false;
+
+            _ = Task.Run(Tick);
+
+            return true;
         }
 
         // Politely close one client the same way AutoCloseLastProcess does (it must be the same process: pid and start time).
@@ -739,6 +845,7 @@ namespace RBX_Alt_Manager.Classes
                     cpu = Math.Round(C.Cpu, 1),
                     mem = (int)(C.WorkingSet / 1024 / 1024),
                     window = C.Window,
+                    hung = C.Hung,
                     place = C.PlaceId > 0 ? (long?)C.PlaceId : null,
                     server = string.IsNullOrEmpty(C.JobId) ? null : C.JobId.Substring(0, 8),
                     started = new DateTimeOffset(C.StartUtc).ToUnixTimeMilliseconds(),
@@ -780,6 +887,7 @@ namespace RBX_Alt_Manager.Classes
             [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr H, out int Pid);
             [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr H);
             [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr H);
+            [DllImport("user32.dll")] public static extern bool IsHungAppWindow(IntPtr H);
             [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr H, int Cmd);
             [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr H, StringBuilder Text, int Max);
             [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong(IntPtr H, int Index); // the style bits fit in 32 bits, and the Ptr variant does not exist in 32-bit user32

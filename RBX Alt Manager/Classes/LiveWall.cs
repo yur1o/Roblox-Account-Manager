@@ -9,34 +9,38 @@ using System.Windows.Forms;
 
 namespace RBX_Alt_Manager.Classes
 {
-    // Native side of the Live view: DWM thumbnails of the Roblox windows over the page's empty tiles, and the spotlight (one real window moved into the big slot).
+    // Native side of the Game Dashboard: DWM thumbnails of the Roblox windows over the page's empty tiles, and the played game (one real window moved into the big slot).
     // The page owns the state and describes it in a Layout; this class only makes the screen match it. UI thread only.
-    // The other clients are parked: kept on screen, fully covered by the dashboard. Off screen or nearly so their picture freezes, so they cannot be put away.
-    // Never blocks on another process: queries, ShowWindowAsync and asynchronous SetWindowPos only. Roblox windows get no style, parent, owner or input changes.
+    // While the Dashboard is up the other games are parked: kept on screen, fully covered by it (off screen their picture freezes).
+    // Minimized or closed, the games go to the taskbar; quitting puts them back where they were.
+    // Never blocks on another process: queries and posted / asynchronous calls only. Roblox windows get no style, parent, owner, region or input changes.
     // shortcut: the app is system-DPI-aware, so placement can be off on a monitor with a different scaling; make the app per-monitor aware if users report it.
     public sealed class LiveWall : IDisposable
     {
-        public class Tile { public int Pid; public Rectangle Rect; public int Focus; } // Focus (spotlight only): a new number asks for the keyboard again
+        public class Tile { public int Pid; public Rectangle Rect; public int Focus; } // Focus (played game only): a new number asks for the keyboard again
 
-        // Rectangles are physical pixels relative to the WebView. An empty Clip means the Live view is not showing.
-        public class Layout { public bool Suspended; public Rectangle Clip; public List<Tile> Tiles = new List<Tile>(); public Tile Spot; }
+        // Rectangles are physical pixels relative to the WebView. An empty Clip means the page has not said anything yet.
+        public class Layout { public Rectangle Clip; public List<Tile> Tiles = new List<Tile>(); public Tile Spot; }
 
         private class Feed { public IntPtr Window, Thumb; }
 
         private const int SettleMs = 1500;
         private const uint LSFW_LOCK = 1, LSFW_UNLOCK = 2;
 
-        private readonly ModernShell Shell;
+        private readonly WebWindow Shell;
         private readonly Action<string, object> Push;
         private readonly Timer Poll = new Timer { Interval = 1000 }, Later = new Timer { Interval = 200 };
         private readonly Dictionary<int, Feed> Feeds = new Dictionary<int, Feed>();
         private readonly Dictionary<IntPtr, Rectangle> Home = new Dictionary<IntPtr, Rectangle>();   // where every window we moved came from
+        private readonly HashSet<IntPtr> Big = new HashSet<IntPtr>(); // of those, the ones that were maximized
         private readonly Dictionary<IntPtr, Rectangle> Parked = new Dictionary<IntPtr, Rectangle>(); // the rectangle last asked for; empty while still being restored
-        private readonly HashSet<IntPtr> Seen = new HashSet<IntPtr>(); // met since Live was opened: only a new one is restored from minimized
-        private bool Watching, WasMinimized;
-        private DateTime MinimizedAt;
-        private readonly WinEventProc OnForeground, OnMoved; // kept in fields so the GC cannot collect what Windows calls
-        private IntPtr ForegroundHook, MoveHook;
+        private readonly HashSet<IntPtr> Seen = new HashSet<IntPtr>(); // taken in once: only a new one is restored from minimized
+        private readonly HashSet<IntPtr> Stashed = new HashSet<IntPtr>(); // just sent to the taskbar
+        private DateTime StashedAt;
+        private bool Watching;
+        private readonly WinEventProc OnForeground, OnMoved, OnSpot; // kept in fields so the GC cannot collect what Windows calls
+        private IntPtr ForegroundHook, MoveHook, SpotHook;
+        private CaptionCover Lid;           // hides the played game's own caption
         private Layout Current = new Layout();
         private string LastState;
         private object Small;
@@ -52,15 +56,16 @@ namespace RBX_Alt_Manager.Classes
         private bool Showing => Current.Clip.Width > 0 && Current.Clip.Height > 0;
         private bool ShellMinimized => IsIconic(Shell.Handle); // asked of Windows: the Move event of a minimize can come before WinForms knows
 
-        public LiveWall(ModernShell Shell, Action<string, object> Push)
+        public LiveWall(WebWindow Shell, Action<string, object> Push)
         {
             this.Shell = Shell;
             this.Push = Push;
 
             OnForeground = (H, E, Window, O, C, T, Time) => ForegroundChanged(Window);
             OnMoved = (H, E, Window, O, C, T, Time) => { if (Window == SpotWindow && SpotPid != 0) Place(); }; // dragged off the slot: put it back
+            OnSpot = (H, E, Window, O, C, T, Time) => { if (Window == SpotWindow && O == 0 && C == 0) CoverCaption(); }; // moved, resized, minimized, hidden, gone
 
-            Poll.Tick += (s, e) => { if (DateTime.UtcNow >= HeldUntil) LockSetForegroundWindow(LSFW_UNLOCK); Reconcile(false); };
+            Poll.Tick += (s, e) => { if (DateTime.UtcNow >= HeldUntil) LockSetForegroundWindow(LSFW_UNLOCK); Reconcile(false); CoverCaption(); };
             Later.Tick += (s, e) => { Settle(); Reconcile(false); };
             Shell.Move += ShellMoved;
             Shell.Resize += ShellMoved;
@@ -69,12 +74,7 @@ namespace RBX_Alt_Manager.Classes
 
         public void Apply(Layout Next)
         {
-            bool Was = Showing;
-
             Current = Next;
-
-            if (Was && !Showing) Leave();
-            else if (!Was && Showing) { LastState = null; Seen.Clear(); }
 
             Reconcile(true);
         }
@@ -82,19 +82,82 @@ namespace RBX_Alt_Manager.Classes
         // The page is gone or the app is closing: every window we moved goes back where it was, visible.
         public void Release()
         {
-            ReleaseSpot();
-            Apply(new Layout());
+            Current = new Layout();
+            Forget();
 
             foreach (var H in Home.ToList())
             {
-                if (IsIconic(H.Key)) ShowWindowAsync(H.Key, SW_SHOWNOACTIVATE);
-
-                Move(H.Key, H.Value);
+                Arrange(H.Key, H.Value, !IsWindowVisible(H.Key) ? SW_HIDE : Big.Contains(H.Key) ? SW_SHOWMAXIMIZED : SW_SHOWNOACTIVATE);
             }
 
             Home.Clear();
+            Big.Clear();
             Parked.Clear();
             Watch();
+        }
+
+        // The Dashboard is minimized or closed: every window we moved goes to the taskbar, to come back at its own place, and is forgotten.
+        public void Stash()
+        {
+            IntPtr Front = GetForegroundWindow();
+
+            if (Front == Shell.Handle || Home.ContainsKey(Front)) SetForegroundWindow(GetShellWindow()); // no game may get the keyboard
+
+            Stashed.Clear();
+            StashedAt = DateTime.UtcNow;
+            Forget();
+
+            foreach (var H in Home)
+            {
+                IntPtr W = H.Key;
+
+                if (!IsWindow(W)) continue;
+
+                // one the user minimized himself stays "seen", so it is not restored when the Dashboard comes back
+                if (!IsIconic(W) || (Parked.TryGetValue(W, out Rectangle Last) && Last.IsEmpty)) Seen.Remove(W);
+
+                // SW_MINIMIZE: a game that has the keyboard passes it on itself; we may not take it from another program
+                Arrange(W, H.Value, IsWindowVisible(W) ? SW_MINIMIZE : SW_HIDE, Big.Contains(W));
+                Stashed.Add(W);
+            }
+
+            Home.Clear();
+            Big.Clear();
+            Parked.Clear();
+            Watch();
+        }
+
+        // Gives a window its normal place and its state in one posted request. ToMax: opened from the taskbar it is maximized again.
+        private static void Arrange(IntPtr W, Rectangle Normal, int Show, bool ToMax = false)
+        {
+            Screen S = Screen.FromRectangle(Normal);
+            Normal.Offset(S.Bounds.X - S.WorkingArea.X, S.Bounds.Y - S.WorkingArea.Y); // placements are in work-area coordinates
+
+            var P = new WINDOWPLACEMENT { Length = Marshal.SizeOf(typeof(WINDOWPLACEMENT)), Flags = WPF_ASYNCWINDOWPLACEMENT | (ToMax ? WPF_RESTORETOMAXIMIZED : 0), ShowCmd = Show, Normal = new RECT(Normal) };
+
+            SetWindowPlacement(W, ref P);
+        }
+
+        // Remembers where a window was before we touch it.
+        private void Remember(IntPtr W)
+        {
+            if (Home.ContainsKey(W)) return;
+
+            Home[W] = HomeOf(W);
+
+            var P = new WINDOWPLACEMENT { Length = Marshal.SizeOf(typeof(WINDOWPLACEMENT)) };
+
+            if (IsZoomed(W) || (IsIconic(W) && GetWindowPlacement(W, ref P) && (P.Flags & WPF_RESTORETOMAXIMIZED) != 0)) Big.Add(W);
+        }
+
+        // Stops drawing and playing; the windows are dealt with by the caller.
+        private void Forget()
+        {
+            ReleaseSpot();
+            Later.Stop();
+            LockSetForegroundWindow(LSFW_UNLOCK);
+
+            foreach (int Pid in Feeds.Keys.ToList()) Drop(Pid);
         }
 
         public void Dispose()
@@ -106,9 +169,10 @@ namespace RBX_Alt_Manager.Classes
             Shell.WindowMessage -= ShellMessage;
             Poll.Dispose();
             Later.Dispose();
+            Lid?.Dispose();
         }
 
-        // The poll and the hooks live as long as the Live view shows or a window is still away from home.
+        // The poll and the hooks live as long as the page shows or a window is still away from home.
         private void Watch()
         {
             bool Need = Showing || Home.Count > 0;
@@ -137,11 +201,11 @@ namespace RBX_Alt_Manager.Classes
 
         private void Park()
         {
-            foreach (IntPtr Gone in Home.Keys.Where(W => !IsWindow(W)).ToList()) { Home.Remove(Gone); Parked.Remove(Gone); }
+            foreach (IntPtr Gone in Home.Keys.Where(W => !IsWindow(W)).ToList()) { Home.Remove(Gone); Big.Remove(Gone); Parked.Remove(Gone); }
 
             var Windows = Parked.Keys.ToList();
 
-            if (Showing && !ShellMinimized) Windows = Windows.Union(ClientTracker.Windows.Values).ToList(); // new ones are taken in only while Live shows
+            if (Showing) Windows = Windows.Union(ClientTracker.Windows.Values).ToList();
 
             foreach (IntPtr W in Windows)
             {
@@ -159,23 +223,12 @@ namespace RBX_Alt_Manager.Classes
                     if (!Kept && !Fresh) continue;
                 }
 
-                if (!Home.ContainsKey(W)) Home[W] = HomeOf(W);
+                Remember(W);
 
-                if (ShellMinimized)
-                {
-                    if (!GetWindowRect(W, out RECT Now) || IsIconic(W)) continue;
-
-                    Rectangle Off = LiveLogic.OffScreen(Now.ToRectangle().Size, SystemInformation.VirtualScreen);
-
-                    if (Off == Last) continue;
-
-                    Move(W, Off);
-                    Parked[W] = Off;
-                }
-                else if (IsIconic(W) || IsZoomed(W))
+                if (IsIconic(W) || IsZoomed(W))
                 {
                     HoldForeground();
-                    ShowWindowAsync(W, SW_SHOWNOACTIVATE);
+                    Arrange(W, Home[W], SW_SHOWNOACTIVATE); // never up as maximized: that would cover the screen
                     Behind(W);
                     Parked[W] = Rectangle.Empty; // sized on the next pass, once it is up
                     Later.Start();
@@ -197,35 +250,6 @@ namespace RBX_Alt_Manager.Classes
                 }
             }
 
-            // no longer parked and Live is not showing: home as soon as it can be moved
-            if (!Showing)
-                foreach (var H in Home.ToList())
-                    if (!Parked.ContainsKey(H.Key) && H.Key != SpotWindow) SendHome(H.Key);
-        }
-
-        // The user asked for these windows (Show, Restore, Show all windows). In Live they stay parked.
-        public void SendHome(IEnumerable<IntPtr> Windows)
-        {
-            if (Showing) return;
-
-            foreach (IntPtr W in Windows.ToList())
-            {
-                if (W == SpotWindow) ReleaseSpot();
-
-                SendHome(W);
-            }
-
-            Watch();
-        }
-
-        private void SendHome(IntPtr W)
-        {
-            Parked.Remove(W);
-
-            if (!Home.TryGetValue(W, out Rectangle R) || IsIconic(W)) return; // moving a minimized window only moves its icon: the poll comes back to it
-
-            Home.Remove(W);
-            Move(W, R);
         }
 
         private static void Move(IntPtr W, Rectangle R) => SetWindowPos(W, IntPtr.Zero, R.X, R.Y, R.Width, R.Height, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNC);
@@ -246,21 +270,10 @@ namespace RBX_Alt_Manager.Classes
         // a restore of ours is under way stops that; the poll lets go again (and Windows itself does on the user's next click elsewhere or Alt).
         public void HoldForeground()
         {
-            if (!Showing) return;
+            if (!Showing || ShellMinimized) return;
 
             LockSetForegroundWindow(LSFW_LOCK);
             HeldUntil = DateTime.UtcNow.AddSeconds(1.5);
-        }
-
-        // The spotlight is kept, parked like the rest, so that coming back to the view brings it back.
-        private void Leave()
-        {
-            Later.Stop();
-            LockSetForegroundWindow(LSFW_UNLOCK);
-
-            foreach (int Pid in Feeds.Keys.ToList()) Drop(Pid);
-
-            if (SpotPid != 0) { SpotBehind = true; Parked[SpotWindow] = Rectangle.Empty; }
         }
 
         // ---- feeds ----
@@ -269,7 +282,12 @@ namespace RBX_Alt_Manager.Classes
         {
             if (!Shell.IsHandleCreated) return;
 
-            if (ShellMinimized != WasMinimized && (WasMinimized = ShellMinimized)) MinimizedAt = DateTime.UtcNow;
+            if (ShellMinimized)
+            {
+                if (Home.Count > 0 || SpotPid != 0 || Feeds.Count > 0) Stash();
+
+                return;
+            }
 
             if (Showing) SyncSpot(Moved);
 
@@ -279,12 +297,9 @@ namespace RBX_Alt_Manager.Classes
             if (!Showing) return;
 
             var Windows = ClientTracker.Windows;
-            var Hung = new List<int>();
             HashSet<int> Wanted = new HashSet<int>(Current.Tiles.Select(T => T.Pid));
 
             foreach (int Pid in Feeds.Keys.Where(P => !Wanted.Contains(P)).ToList()) Drop(Pid);
-
-            if (SpotPid != 0 && IsHungAppWindow(SpotWindow)) Hung.Add(SpotPid);
 
             Control View = Shell.Surface;
             Point Origin = Shell.PointToClient(View.PointToScreen(Point.Empty));
@@ -296,8 +311,6 @@ namespace RBX_Alt_Manager.Classes
                 if (Feeds.TryGetValue(T.Pid, out Feed F) && F.Window != W) { Drop(T.Pid); F = null; } // the client made a new window
 
                 if (W == IntPtr.Zero || !IsWindow(W)) continue;
-
-                if (IsHungAppWindow(W)) Hung.Add(T.Pid);
 
                 if (F == null)
                 {
@@ -313,7 +326,7 @@ namespace RBX_Alt_Manager.Classes
 
                 Rectangle Part = Rectangle.Empty, Dest = Rectangle.Empty;
 
-                if (Shown && !Current.Suspended && DwmQueryThumbnailSourceSize(F.Thumb, out Size Source) == 0)
+                if (Shown && DwmQueryThumbnailSourceSize(F.Thumb, out Size Source) == 0)
                     Dest = LiveLogic.Clip(Source, LiveLogic.Fit(Source, T.Rect), Current.Clip, out Part);
 
                 Dest.Offset(Origin);
@@ -342,7 +355,7 @@ namespace RBX_Alt_Manager.Classes
                 FitChecked = true;
             }
 
-            var State = new { hung = Hung, small = Small };
+            var State = new { small = Small };
             string Json = JsonConvert.SerializeObject(State);
 
             if (Json != LastState) { LastState = Json; Push("liveState", State); }
@@ -381,13 +394,12 @@ namespace RBX_Alt_Manager.Classes
                 {
                     Windows.TryGetValue(Want, out W);
 
-                    string No = W == IntPtr.Zero || !IsWindow(W) ? "That client has no window yet."
-                        : !IsWindowVisible(W) ? "That client's window is hidden. Show it first."
-                        : IsHungAppWindow(W) ? "That client is not responding." : null;
+                    string No = W == IntPtr.Zero || !IsWindow(W) ? "That game has no window yet."
+                        : IsHungAppWindow(W) ? "That game is not responding." : null;
 
                     if (No != null)
                     {
-                        Current.Spot = SpotPid == 0 ? null : new Tile { Pid = SpotPid, Rect = Current.Spot.Rect, Focus = Focus }; // keep what was spotlighted before
+                        Current.Spot = SpotPid == 0 ? null : new Tile { Pid = SpotPid, Rect = Current.Spot.Rect, Focus = Focus }; // keep what was played before
                         Push("liveSpot", new { pid = SpotPid, message = No });
 
                         return;
@@ -410,16 +422,16 @@ namespace RBX_Alt_Manager.Classes
             if (Latest != IntPtr.Zero && Latest != SpotWindow && (!IsWindow(SpotWindow) || !IsWindowVisible(SpotWindow)))
             {
                 SpotWindow = Latest; // recreated by the client
-                if (!Home.ContainsKey(Latest)) Home[Latest] = HomeOf(Latest);
+                Remember(Latest);
                 Parked.Remove(Latest);
                 Seen.Add(Latest);
                 Moved = true;
                 Later.Start();
             }
             else if (!IsWindow(SpotWindow)) return; // the tracker will say what happened
-            else if (DateTime.UtcNow > SettleUntil && (!IsWindowVisible(SpotWindow) || IsIconic(SpotWindow))) { EndSpot("Spotlight ended: the window was hidden or minimized."); return; }
+            else if (DateTime.UtcNow > SettleUntil && (!IsWindowVisible(SpotWindow) || IsIconic(SpotWindow))) { EndSpot("Stopped playing: the window was hidden or minimized."); return; }
 
-            bool Back = Current.Suspended || ShellMinimized || !IsWindowEnabled(Shell.Handle);
+            bool Back = !IsWindowEnabled(Shell.Handle); // a native modal is open
 
             if (Back != SpotBehind)
             {
@@ -427,6 +439,8 @@ namespace RBX_Alt_Manager.Classes
 
                 if (Back) Behind(SpotWindow);
                 else { Raise(); Moved = true; }
+
+                CoverCaption();
             }
 
             if (Moved) Place();
@@ -440,15 +454,16 @@ namespace RBX_Alt_Manager.Classes
             FitChecked = false;
             Focus = Current.Spot.Focus;
 
-            if (!Home.ContainsKey(W)) Home[W] = HomeOf(W);
-
+            Remember(W);
             Parked.Remove(W);
             Seen.Add(W);
 
-            if (IsZoomed(W) || IsIconic(W)) ShowWindowAsync(W, SW_SHOWNOACTIVATE); // restores a maximized window too
+            if (IsZoomed(W) || IsIconic(W) || !IsWindowVisible(W)) Arrange(W, Home[W], SW_SHOWNOACTIVATE); // a hidden one is shown too
 
             SettleUntil = DateTime.UtcNow.AddMilliseconds(SettleMs);
             ReadBorders();
+            GetWindowThreadProcessId(W, out uint Process);
+            SpotHook = SetWinEventHook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_LOCATIONCHANGE, IntPtr.Zero, OnSpot, Process, 0, 0);
             Place();
             LockSetForegroundWindow(LSFW_UNLOCK);
             SetForegroundWindow(W);
@@ -462,12 +477,17 @@ namespace RBX_Alt_Manager.Classes
             Push("liveSpot", new { pid = 0, message = Message });
         }
 
-        // Only forgets the spotlight: the window stays away from home, and Park takes it from there.
+        // Only forgets the played game: its window stays away from home, and Park takes it from there.
         private void ReleaseSpot()
         {
             SpotPid = 0;
             SpotWindow = IntPtr.Zero;
             Small = null;
+
+            if (SpotHook != IntPtr.Zero) UnhookWinEvent(SpotHook);
+
+            SpotHook = IntPtr.Zero;
+            CoverCaption();
         }
 
         // The window's normal rectangle on screen. For a maximized or minimized window it comes from its placement, which is in work-area coordinates.
@@ -503,14 +523,7 @@ namespace RBX_Alt_Manager.Classes
 
         private void Place()
         {
-            if (SpotPid == 0 || Current.Spot == null || !Showing) return;
-
-            if (ShellMinimized) // nobody sees the picture: off screen, same size
-            {
-                if (GetWindowRect(SpotWindow, out RECT Now)) Move(SpotWindow, LiveLogic.OffScreen(Now.ToRectangle().Size, SystemInformation.VirtualScreen));
-
-                return;
-            }
+            if (SpotPid == 0 || Current.Spot == null || !Showing || ShellMinimized) return;
 
             Rectangle Slot = SlotOnScreen();
 
@@ -521,7 +534,7 @@ namespace RBX_Alt_Manager.Classes
             SetWindowPos(SpotWindow, IntPtr.Zero, R.X, R.Y, R.Width, R.Height, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNC);
         }
 
-        // The size of the spotlight window's visible frame.
+        // The size of the played window's visible frame.
         private Rectangle RealSize() => GetWindowRect(SpotWindow, out RECT R)
             ? new Rectangle(0, 0, R.Right - R.Left - Borders.Left - Borders.Right, R.Bottom - R.Top - Borders.Top - Borders.Bottom)
             : Rectangle.Empty;
@@ -546,9 +559,11 @@ namespace RBX_Alt_Manager.Classes
             Place();
 
             if (!SpotBehind) Raise();
+
+            CoverCaption();
         }
 
-        private void Behind(IntPtr W) => SetWindowPos(W, ShellMinimized ? HWND_BOTTOM : Shell.Handle, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNC);
+        private void Behind(IntPtr W) => SetWindowPos(W, Shell.Handle, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNC);
 
         private bool IsAbove(IntPtr W)
         {
@@ -558,7 +573,7 @@ namespace RBX_Alt_Manager.Classes
             return false;
         }
 
-        // Puts the spotlight window just above the dashboard without focusing it. Nothing to do when it is above already.
+        // Puts the played window just above the Dashboard without focusing it. Nothing to do when it is above already.
         private void Raise()
         {
             if (IsAbove(SpotWindow)) return;
@@ -570,57 +585,118 @@ namespace RBX_Alt_Manager.Classes
             SetWindowPos(SpotWindow, Above, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNC);
         }
 
+        // ---- caption cover ----
+
+        // A blank window of ours exactly over the played game's caption, directly above the game and so never above other programs.
+        // It is not owned by the game's window: that would join the two input queues.
+        private void CoverCaption()
+        {
+            Rectangle R = Rectangle.Empty;
+            Point Client = Point.Empty;
+
+            if (SpotPid != 0 && !SpotBehind && !ShellMinimized && IsWindowVisible(SpotWindow) && !IsIconic(SpotWindow)
+                && DwmGetWindowAttribute(SpotWindow, DWMWA_EXTENDED_FRAME_BOUNDS, out RECT F, Marshal.SizeOf(typeof(RECT))) == 0 && ClientToScreen(SpotWindow, ref Client) && Client.Y > F.Top)
+                R = new Rectangle(F.Left, F.Top, F.Right - F.Left, Client.Y - F.Top); // no caption (full screen): no cover
+
+            if (R.IsEmpty) { if (Lid != null && Lid.Visible) Lid.Hide(); return; }
+
+            if (Lid == null) Lid = new CaptionCover();
+
+            Lid.BackColor = DashboardWindow.PageColor;
+
+            if (!Lid.Visible) Lid.Show();
+
+            IntPtr Above = GetWindow(SpotWindow, GW_HWNDPREV);
+            const uint Flags = SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+
+            if (Above == Lid.Handle) SetWindowPos(Lid.Handle, IntPtr.Zero, R.X, R.Y, R.Width, R.Height, Flags | SWP_NOZORDER);
+            else if (Above != IntPtr.Zero && (GetWindowLong(Above, GWL_EXSTYLE) & WS_EX_TOPMOST) == 0) SetWindowPos(Lid.Handle, Above, R.X, R.Y, R.Width, R.Height, Flags);
+            else
+            {
+                // the game is the highest ordinary window, maybe with the keyboard: a plain "to the top" from a background app stays below it
+                SetWindowPos(Lid.Handle, HWND_TOPMOST, R.X, R.Y, R.Width, R.Height, Flags);
+                SetWindowPos(Lid.Handle, HWND_NOTOPMOST, 0, 0, 0, 0, Flags | SWP_NOMOVE | SWP_NOSIZE);
+            }
+        }
+
+        private sealed class CaptionCover : Form
+        {
+            public CaptionCover()
+            {
+                FormBorderStyle = FormBorderStyle.None;
+                StartPosition = FormStartPosition.Manual;
+                AutoScaleMode = AutoScaleMode.None;
+                Size = new Size(1, 1);
+                Location = new Point(-32000, -32000); // until it is placed
+            }
+
+            protected override bool ShowWithoutActivation => true;
+
+            protected override CreateParams CreateParams
+            {
+                get
+                {
+                    CreateParams P = base.CreateParams;
+                    P.ExStyle |= 0x80 | 0x08000000; // WS_EX_TOOLWINDOW (no taskbar entry) | WS_EX_NOACTIVATE
+
+                    return P;
+                }
+            }
+
+            protected override void WndProc(ref Message m)
+            {
+                if (m.Msg == 0x21 /* WM_MOUSEACTIVATE */) { m.Result = (IntPtr)3 /* MA_NOACTIVATE */; return; }
+
+                base.WndProc(ref m);
+            }
+        }
+
         // ---- events ----
 
         private void ShellMoved(object sender, EventArgs e) => Reconcile(true);
 
         private void ForegroundChanged(IntPtr Window)
         {
-            // Windows hands the focus on when the dashboard is minimized: a game off screen must not keep it, and that is not the user asking
-            if (ShellMinimized && (DateTime.UtcNow - MinimizedAt).TotalSeconds < 1 && Home.ContainsKey(Window)) SetForegroundWindow(GetShellWindow());
+            // Windows hands the focus on when the Dashboard is minimized: a game must not keep it, and that is not the user asking
+            if (Stashed.Contains(Window) && (DateTime.UtcNow - StashedAt).TotalSeconds < 1) SetForegroundWindow(GetShellWindow());
             else if (Parked.ContainsKey(Window) && DateTime.UtcNow >= HeldUntil) Picked(Window);
 
-            // the user is playing the spotlight window: keep the dashboard directly beneath it
+            // the user is playing that window: keep the Dashboard directly beneath it
             if (Window == SpotWindow && SpotPid != 0 && !SpotBehind && !ShellMinimized)
                 SetWindowPos(Shell.Handle, SpotWindow, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNC);
+
+            if (SpotPid != 0 && Showing) { CoverCaption(); Later.Start(); } // and again once the order has settled
         }
 
         // The user brought a parked window up on purpose (taskbar, Alt+Tab).
         private void Picked(IntPtr W)
         {
-            if (Showing && !ShellMinimized)
-            {
-                int Pid = ClientTracker.Windows.FirstOrDefault(C => C.Value == W).Key;
+            int Pid = ClientTracker.Windows.FirstOrDefault(C => C.Value == W).Key;
 
-                if (Pid != 0) Push("liveSpot", new { pid = Pid, message = (string)null }); // the page owns the spotlight
-            }
-            else
-            {
-                if (W == SpotWindow) ReleaseSpot();
-
-                SendHome(W);
-            }
+            if (Showing && !ShellMinimized && Pid != 0) Push("liveSpot", new { pid = Pid, message = (string)null }); // the page owns what is played
         }
 
         private void ShellMessage(int Message, IntPtr WParam)
         {
             // minimizing the focused window hands the focus to the next one; give it to the desktop first so no game gets it
-            if (Message == ModernShell.WM_SYSCOMMAND)
+            if (Message == WebWindow.WM_SYSCOMMAND)
             {
-                if ((WParam.ToInt64() & 0xFFF0) == ModernShell.SC_MINIMIZE && Home.Count > 0 && GetForegroundWindow() == Shell.Handle) SetForegroundWindow(GetShellWindow());
+                if ((WParam.ToInt64() & 0xFFF0) == WebWindow.SC_MINIMIZE && Home.Count > 0 && (GetForegroundWindow() == Shell.Handle || Home.ContainsKey(GetForegroundWindow()))) SetForegroundWindow(GetShellWindow());
             }
-            else if (Message == ModernShell.WM_ENABLE) Reconcile(true); // a native modal opened or closed
-            // a click on the dashboard brings it to the front without any activation event when it already had the focus
-            else if (Message == ModernShell.WM_WINDOWPOSCHANGED) { if (SpotPid != 0 && Showing && !SpotBehind) Later.Start(); }
+            else if (Message == WebWindow.WM_ENABLE) Reconcile(true); // a native modal opened or closed
+            // a click on the Dashboard brings it to the front without any activation event when it already had the focus
+            else if (Message == WebWindow.WM_WINDOWPOSCHANGED) { if (SpotPid != 0 && Showing && !SpotBehind) Later.Start(); }
         }
 
         // ---- Windows API ----
 
         private const int TNP_DEST = 1, TNP_SOURCE = 2, TNP_VISIBLE = 8, TNP_CLIENTONLY = 16;
         private const int SW_SHOWNOACTIVATE = 4, GW_HWNDPREV = 3, GWL_EXSTYLE = -20, WS_EX_TOPMOST = 8, DWMWA_EXTENDED_FRAME_BOUNDS = 9;
-        private const uint SWP_NOSIZE = 1, SWP_NOMOVE = 2, SWP_NOZORDER = 4, SWP_NOACTIVATE = 0x10, SWP_ASYNC = 0x4000;
+        private const uint SWP_NOSIZE = 1, SWP_NOMOVE = 2, SWP_NOZORDER = 4, SWP_NOACTIVATE = 0x10, SWP_NOOWNERZORDER = 0x200, SWP_ASYNC = 0x4000;
+        private const int SW_HIDE = 0, SW_SHOWMAXIMIZED = 3, SW_MINIMIZE = 6, WPF_RESTORETOMAXIMIZED = 2, WPF_ASYNCWINDOWPLACEMENT = 4;
+        private const uint EVENT_OBJECT_DESTROY = 0x8001, EVENT_OBJECT_LOCATIONCHANGE = 0x800B;
         private const uint EVENT_SYSTEM_FOREGROUND = 3, EVENT_SYSTEM_MOVESIZEEND = 0xB;
-        private static readonly IntPtr HWND_BOTTOM = new IntPtr(1);
+        private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1), HWND_NOTOPMOST = new IntPtr(-2);
 
         private delegate void WinEventProc(IntPtr Hook, uint Event, IntPtr Window, int Object, int Child, uint Thread, uint Time);
 
@@ -646,7 +722,6 @@ namespace RBX_Alt_Manager.Classes
         [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr H);
         [DllImport("user32.dll")] private static extern bool IsZoomed(IntPtr H);
         [DllImport("user32.dll")] private static extern bool IsHungAppWindow(IntPtr H);
-        [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr H, int Cmd);
         [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr H, IntPtr After, int X, int Y, int W, int Height, uint Flags);
         [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr H, out RECT R);
         [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr H, out RECT R);
@@ -655,6 +730,9 @@ namespace RBX_Alt_Manager.Classes
         [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr H, int Cmd);
         [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong(IntPtr H, int Index);
         [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] private static extern bool SetWindowPlacement(IntPtr H, ref WINDOWPLACEMENT P);
+        [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr H, ref Point P);
+        [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr H, out uint Pid);
         [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr H);
         [DllImport("user32.dll")] private static extern bool LockSetForegroundWindow(uint Code);
         [DllImport("user32.dll")] private static extern IntPtr SetWinEventHook(uint Min, uint Max, IntPtr Module, WinEventProc Proc, uint Pid, uint Thread, uint Flags);

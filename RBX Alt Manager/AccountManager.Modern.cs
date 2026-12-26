@@ -21,6 +21,7 @@ namespace RBX_Alt_Manager
         public const string WebViewMissingMessage = "Modern UI needs the Microsoft WebView2 Runtime — using the classic window.";
 
         private ModernShell Shell;
+        public DashboardWindow Dashboard { get; private set; }
         private bool ModernWanted;
         private bool ModernStarting;
         private bool ClassicParked; // the classic window is parked off-screen until we know whether the HTML window works
@@ -111,6 +112,8 @@ namespace RBX_Alt_Manager
 
             if (PasswordPanel.Visible)
             {
+                Dashboard?.Quit();
+
                 if (Shell != null && Shell.Visible) Shell.Hide();
 
                 ShowClassic();
@@ -197,6 +200,24 @@ namespace RBX_Alt_Manager
 
                 System.Threading.Thread.Sleep(500);
             }
+        }
+
+        // The "Dashboard" button: opens the Game Dashboard, or brings it back. Not behind a gate.
+        public async Task OpenDashboard()
+        {
+            if (Gate != GateKind.None || Shell == null) return;
+
+            if (Dashboard != null) { Dashboard.BringBack(); return; }
+
+            DashboardWindow Window = Dashboard = new DashboardWindow(Shell);
+
+            Window.FormClosed += (s, e) => { if (Dashboard == Window) Dashboard = null; };
+            Window.Show();
+
+            if (await Window.InitializeAsync() || Window.IsDisposed) return;
+
+            Window.Quit();
+            Dialogs.Error("The Game Dashboard could not open. See the log for details.");
         }
 
         private static readonly Size SetupSize = new Size(440, 660);

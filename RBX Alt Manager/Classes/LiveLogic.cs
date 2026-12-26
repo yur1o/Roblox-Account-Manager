@@ -3,7 +3,7 @@ using System.Drawing;
 
 namespace RBX_Alt_Manager.Classes
 {
-    // Pure maths of the live wall, in physical pixels. C# 5 syntax only: src/tests/LiveLogic.Tests.ps1 compiles this file with Add-Type.
+    // Pure maths of the Game Dashboard, in physical pixels. C# 5 syntax only: src/tests/LiveLogic.Tests.ps1 compiles this file with Add-Type.
     public static class LiveLogic
     {
         // The largest rectangle with the source's shape, centred in the tile. Empty when either has no area.
@@ -57,12 +57,6 @@ namespace RBX_Alt_Manager.Classes
             if (W > Shell.Width || H > Shell.Height) { W = 816; H = 638; }
 
             return new Rectangle(Shell.X + (Shell.Width - W) / 2, Shell.Y + (Shell.Height - H) / 2, W, H);
-        }
-
-        // Just past the right edge of all screens, same size.
-        public static Rectangle OffScreen(Size Window, Rectangle VirtualScreen)
-        {
-            return new Rectangle(VirtualScreen.Right + 32, VirtualScreen.Top, Window.Width, Window.Height);
         }
 
         // The window itself when any screen shows part of it, otherwise a default place in the middle of the primary work area.
